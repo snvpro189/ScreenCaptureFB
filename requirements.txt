@@ -1,0 +1,12 @@
+# Thư viện chính
+selenium>=4.15.0
+webdriver-manager>=4.0.0
+
+# Xử lý cấu hình
+PyYAML>=6.0.1
+
+# Xử lý ảnh (tùy chọn)
+Pillow>=10.0.0
+
+# Tiện ích
+python-dateutil>=2.8.2

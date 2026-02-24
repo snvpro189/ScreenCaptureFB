@@ -1,0 +1,92 @@
+# Cấu hình Facebook Screenshot Library
+
+# Cấu hình trình duyệt
+browser:
+  type: chrome                    # chrome hoặc edge
+  headless: false                 # false = hiện giao diện, true = chạy ẩn
+  window_size: [1920, 1080]       # Kích thước cửa sổ [rộng, cao]
+  profile_path: "C:/Users/daikl/AppData/Local/Google/Chrome for Testing/User Data"                # Đường dẫn profile (để trống = hỏi khi chạy)
+  chrome_binary: "D:/2. Tool/chrome-win64/chrome-win64/chrome.exe"               # Đường dẫn đến chrome.exe (để trống = tự động tìm)
+                                  # Windows: C:/Program Files/Google/Chrome/Application/chrome.exe
+                                  # Mac: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+                                  # Linux: /usr/bin/google-chrome
+  chromedriver_path: "D:/2. Tool/Dev/1. Library/SocialNewsScreenshot/chromedriver/chromedriver.exe"           # Đường dẫn đến chromedriver.exe (để trống = tự động tải)
+                                  # Windows: D:/Tools/chromedriver-win64/chromedriver.exe
+                                  # Mac: /usr/local/bin/chromedriver
+                                  # Linux: /usr/bin/chromedriver
+  kill_existing_chrome: true      # Tự động kill các tiến trình Chrome ma trước khi khởi động
+
+# Cấu hình DOM Selectors cho Facebook
+facebook_selectors:
+  # Container bài viết
+  post_container_full: "//hr/ancestor::div[3]"
+  post_container_content: "//hr[contains(@class, 'html-hr')]/ancestor::div[1]/following-sibling::div"
+  
+  # Menu sắp xếp bình luận
+  comment_sort_button: "//div[@aria-label='Sắp xếp bình luận' or @aria-label='Comment Ordering']"
+  comment_sort_menu: "//div[(@aria-label='Sắp xếp bình luận' or @aria-label='Comment Ordering') and @role='menu']"
+  
+  # Các filter bình luận
+  filter_all_comments: "//div[(@aria-label='Sắp xếp bình luận' or @aria-label='Comment Ordering') and @role='menu']//span[contains(text(),'Tất cả bình luận') or contains(text(),'All comments')]"
+  filter_newest: "//div[(@aria-label='Sắp xếp bình luận' or @aria-label='Comment Ordering') and @role='menu']//span[contains(text(),'Mới nhất') or contains(text(),'Newest')]"
+  filter_most_relevant: "//div[(@aria-label='Sắp xếp bình luận' or @aria-label='Comment Ordering') and @role='menu']//span[contains(text(),'Phù hợp nhất') or contains(text(),'Most relevant')]"
+  
+  # Nút xem bình luận
+  view_more_comments: "//div[@role='button']//span[contains(text(),'Xem thêm bình luận') or contains(text(),'View more comments')]"
+  view_more_replies: "//span[contains(@class,'html-span')]//span[contains(text(),'View more replies') or contains(text(),'Xem phản hồi khác')]"
+  
+  # Nút xem phản hồi (bình luận con)
+  view_replies_button: "//div[@role='button']//span[contains(text(),'đã trả lời') or contains(text(),'replied')]"
+  
+  # Đếm số bình luận theo loại
+  comment_main_counter: "//div[@dir='auto' and @style='text-align: start;']/parent::div"
+  comment_level1_counter: "//div[contains(@aria-label,'Phản hồi bình luận của')]"
+  comment_level2_counter: "//div[contains(@aria-label,'đáp lại phản hồi của')]/div[contains(@aria-label,'đáp lại phản hồi của')]"
+
+# Cấu hình thu thập bình luận
+comments:
+  enabled: true                    # Bật/tắt thu thập bình luận
+  sort_by: "all"                   # all, newest, most_relevant
+  
+  # Cấp độ bình luận cần tải
+  load_level: "main_only"          # main_only, level_1, level_2, all
+  # main_only: Chỉ bình luận chính (không xem phản hồi)
+  # level_1: Bình luận chính + phản hồi cấp 1
+  # level_2: Bình luận chính + phản hồi cấp 1 + cấp 2
+  # all: Tất cả (bao gồm "Xem phản hồi khác")
+  
+  # Giới hạn số lượng từng loại bình luận
+  max_main_comments: 10             # Số bình luận chính tối đa (0 = tất cả)
+  max_level1_replies: 20            # Số phản hồi cấp 1 tối đa PER bình luận chính (0 = tất cả)
+  max_level2_replies: 20            # Số phản hồi cấp 2 tối đa PER phản hồi cấp 1 (0 = tất cả)
+  
+  # Timeout
+  wait_after_click: 2.0            # Thời gian đợi sau mỗi lần click (giây)
+  max_load_attempts: 100           # Số lần click tối đa cho mỗi loại nút
+
+# Cấu hình chụp ảnh
+capture:
+  scroll_pause: 2.0               # Thời gian đợi sau mỗi lần cuộn (giây)
+  load_timeout: 30                # Timeout tải trang (giây)
+  viewport_height: 1080           # Chiều cao mỗi phần chụp (pixel)
+  scroll_step: 900                # Khoảng cách mỗi lần cuộn (pixel)
+
+# Cấu hình highlight từ khóa
+highlight:
+  enabled: true                   # Bật/tắt tính năng highlight
+  background_color: "#FFFF00"     # Màu nền (vàng)
+  text_color: "#000000"           # Màu chữ (đen)
+  keywords: []                    # Danh sách từ khóa mặc định
+
+# Cấu hình đầu ra
+output:
+  format: "png"                   # Định dạng ảnh: png, jpg
+  quality: 95                     # Chất lượng ảnh (1-100, chỉ cho jpg)
+  prefix: ""                      # Tiền tố tên file (vd: "fb_")
+  base_dir: "screenshots"         # Thư mục gốc lưu ảnh
+
+# Cấu hình logging
+logging:
+  level: "DEBUG"                  # DEBUG, INFO, WARNING, ERROR
+  file: "facebook_screenshot.log" # Tên file log
+  console: true                   # Hiển thị log ra console
