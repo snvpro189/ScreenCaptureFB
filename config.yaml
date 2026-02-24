@@ -23,7 +23,7 @@ facebook_selectors:
   post_container_content: "//hr[contains(@class, 'html-hr')]/ancestor::div[1]/following-sibling::div"
   
   # Menu sắp xếp bình luận
-  comment_sort_button: "//div[@aria-label='Sắp xếp bình luận' or @aria-label='Comment Ordering']"
+  comment_sort_button: "//div[@aria-label='Phù hợp nhất' or @aria-label='Most relevant']"
   comment_sort_menu: "//div[(@aria-label='Sắp xếp bình luận' or @aria-label='Comment Ordering') and @role='menu']"
   
   # Các filter bình luận
@@ -49,7 +49,7 @@ comments:
   sort_by: "all"                   # all, newest, most_relevant
   
   # Cấp độ bình luận cần tải
-  load_level: "main_only"          # main_only, level_1, level_2, all
+  load_level: "all"                # main_only, level_1, level_2, all
   # main_only: Chỉ bình luận chính (không xem phản hồi)
   # level_1: Bình luận chính + phản hồi cấp 1
   # level_2: Bình luận chính + phản hồi cấp 1 + cấp 2

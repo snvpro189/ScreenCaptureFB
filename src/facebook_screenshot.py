@@ -113,22 +113,25 @@ class FacebookScreenshot:
             url_parser = URLParser()
             url_info = url_parser.parse(url)
             
-            # Bước 3: Tải trang và thu thập nội dung
-            self.logger.info("BƯỚC 3: Tải trang và thu thập nội dung")
+            # Bước 3: Tải trang và lazy load ảnh
+            self.logger.info("BƯỚC 3: Tải trang và lazy load ảnh")
             collector = ContentCollector(self.driver, self.config)
             collector.load_page(url_info['normalized_url'])
-            collector.scroll_to_load_content(include_comments, max_comments)
+            collector.scroll_to_load_content()
             collector.wait_for_images()
-            
-            # Bước 4: Xử lý giao diện
+
+            # Bước 4: Xử lý giao diện + set comment filter
             self.logger.info("BƯỚC 4: Xử lý giao diện")
             highlight_config = self.config.get('highlight', {})
             ui_processor = UIProcessor(self.driver, highlight_config)
             ui_processor.hide_unnecessary_elements()
-            
+
             if highlight_keywords:
                 ui_processor.highlight_keywords(highlight_keywords)
-            
+
+            if include_comments:
+                collector.set_comment_filter()
+
             # Bước 5: Tạo đường dẫn lưu file
             self.logger.info("BƯỚC 5: Tạo đường dẫn lưu file")
             output_config = self.config.get('output', {})
@@ -139,11 +142,10 @@ class FacebookScreenshot:
                 use_date_structure,
                 output_dir
             )
-            
-            # Bước 6: Chụp màn hình
+
+            # Bước 6: Chụp màn hình (vừa cuộn vừa chụp + load comment)
             self.logger.info("BƯỚC 6: Chụp màn hình")
-            capture_config = self.config.get('capture', {})
-            capturer = ScreenshotCapture(self.driver, capture_config, show_address_bar)
+            capturer = ScreenshotCapture(self.driver, self.config, show_address_bar, include_comments)
             prefix = output_config.get('prefix', '')
             captured_files = capturer.capture_full_page(save_path, prefix)
             

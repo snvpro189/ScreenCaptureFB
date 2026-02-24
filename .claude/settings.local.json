@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cd \"D:/2. Tool/Dev/1. Library/SocialNewsScreenshot\" && python test_capture.py 2>&1)"
+    ]
+  }
+}

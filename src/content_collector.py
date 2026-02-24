@@ -60,26 +60,21 @@ class ContentCollector:
         except TimeoutException:
             self.logger.warning(f"Timeout khi tải trang sau {timeout} giây")
 
-    def scroll_to_load_content(self, include_comments: bool = False,
-                               max_comments: int = 0):
+    def scroll_to_load_content(self):
         """
-        Cuộn trang để tải đầy đủ nội dung
-
-        Tham số:
-            include_comments: Có tải bình luận không
-            max_comments: Số bình luận tối đa (0 = tất cả) - DEPRECATED, dùng config
+        Cuộn trang 1 lượt xuống rồi lên để trigger lazy load ảnh.
+        KHÔNG load comment ở đây (chuyển sang screenshot_capture).
         """
         scroll_pause = self.config.get('capture', {}).get('scroll_pause', 2.0)
 
-        self.logger.info("Bắt đầu cuộn trang để tải nội dung...")
+        self.logger.info("Bắt đầu cuộn trang để trigger lazy load...")
 
-        # KHÔNG đóng popup - làm việc trực tiếp với popup vì selector đã đúng với popup
         self.logger.debug("Giữ nguyên popup, làm việc với DOM popup...")
 
         # Đợi trang render đầy đủ
         time.sleep(3)
 
-        # Bước 1: Cuộn xuống cuối popup container
+        # Cuộn xuống cuối
         self.driver.execute_script("""
         var popup = document.querySelector('[role="dialog"]');
         if (popup) {
@@ -94,7 +89,7 @@ class ContentCollector:
         self.logger.debug("Đã cuộn xuống cuối")
         time.sleep(scroll_pause)
 
-        # Bước 2: Cuộn về đầu
+        # Cuộn về đầu
         self.driver.execute_script("""
         var popup = document.querySelector('[role="dialog"]');
         if (popup) {
@@ -109,12 +104,11 @@ class ContentCollector:
         self.logger.debug("Đã cuộn về đầu")
         time.sleep(2)
 
-        # Bước 3: Tải bình luận nếu cần
-        if include_comments:
-            self.comment_loader.load_comments()
+        self.logger.info("Hoàn tất lazy load ban đầu")
 
-        # Bước 4: Cuộn từ từ để tải lazy loading
-        self._scroll_gradually()
+    def set_comment_filter(self):
+        """Gọi CommentLoader.set_filter() để chọn filter bình luận."""
+        self.comment_loader.set_filter()
 
     def _scroll_gradually(self):
         """Cuộn từ từ để kích hoạt lazy loading - ƯU TIÊN cuộn post_container_content"""

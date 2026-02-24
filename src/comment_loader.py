@@ -43,7 +43,7 @@ class CommentLoader:
         self.logger.info("Bắt đầu thu thập bình luận...")
 
         # Bước 1: Chọn filter
-        self._set_filter()
+        self.set_filter()
 
         # Bước 2: Tải TẤT CẢ bình luận chính 1 lượt để đếm
         self._load_all_main_comments()
@@ -61,7 +61,7 @@ class CommentLoader:
 
         self.logger.info("Hoàn tất thu thập bình luận")
 
-    def _set_filter(self):
+    def set_filter(self):
         """Chọn filter bình luận (Tất cả/Mới nhất/Phù hợp nhất)"""
         sort_by = self.config.get('sort_by', 'all')
 
