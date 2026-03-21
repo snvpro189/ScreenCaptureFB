@@ -1,21 +1,23 @@
-# Facebook Screenshot Library
+# Social News Screenshot
 
-Thư viện Python chụp ảnh màn hình các bài viết Facebook với khả năng tùy chỉnh cao.
+Thư viện Python chụp ảnh màn hình bài viết Facebook bằng Selenium, đóng gói dưới dạng package cài được với `pip`.
 
 ## ✨ Tính Năng
 
 - ✅ Chụp bài viết Facebook (có/không bình luận)
 - ✅ Tùy chọn hiển thị thanh địa chỉ trình duyệt
 - ✅ Highlight từ khóa địa điểm
+- ✅ Làm nổi bật bình luận mục tiêu bằng khung nhạt, vẫn giữ nguyên các comment xung quanh trong ảnh
 - ✅ Chụp từng phần, lưu file riêng lẻ (001.png, 002.png...)
 - ✅ Tổ chức file theo cấu trúc năm/tháng/ngày
 - ✅ Hỗ trợ đường dẫn lưu file tùy chỉnh
 - ✅ Sử dụng profile Chrome đã đăng nhập Facebook
+- ✅ Hỗ trợ fresh session với cookies và User-Agent từ file hoặc SQLite DB
 
 ## 📋 Yêu Cầu
 
 - Python 3.8+
-- Google Chrome hoặc Microsoft Edge
+- Google Chrome
 - Tài khoản Facebook đã đăng nhập trong Chrome
 
 ## 🚀 Cài Đặt
@@ -23,17 +25,29 @@ Thư viện Python chụp ảnh màn hình các bài viết Facebook với khả
 ### 1. Clone repository
 
 ```bash
-git clone https://github.com/yourusername/facebook-screenshot-lib.git
-cd facebook-screenshot-lib
+git clone https://github.com/yourusername/social-news-screenshot.git
+cd social-news-screenshot
 ```
 
 ### 2. Cài đặt thư viện
 
 ```bash
-pip install -r requirements.txt
+pip install .
 ```
 
-### 3. Tìm đường dẫn Chrome Profile
+Trong môi trường phát triển, bạn có thể dùng:
+
+```bash
+pip install -e .
+```
+
+### 3. Chuẩn bị file cấu hình
+
+Repo đã kèm `config.example.yaml` làm mẫu. Bạn có thể dùng trực tiếp `config.yaml`
+hoặc tạo bản local riêng từ file mẫu để điền `profile_path`, `chrome_binary`,
+`chromedriver_path` theo máy của mình.
+
+### 4. Tìm đường dẫn Chrome Profile
 
 **Windows:**
 ```
@@ -50,7 +64,7 @@ C:\Users\TenBan\AppData\Local\Google\Chrome\User Data
 ~/.config/google-chrome/default
 ```
 
-### 4. (Tùy chọn) Đường dẫn Chrome Binary
+### 5. (Tùy chọn) Đường dẫn Chrome Binary
 
 Nếu Chrome không được cài đặt ở vị trí mặc định, bạn có thể chỉ định đường dẫn trong `config.yaml`:
 
@@ -74,7 +88,7 @@ C:\Program Files\Google\Chrome\Application\chrome.exe
 ### Ví dụ cơ bản
 
 ```python
-from src.facebook_screenshot import FacebookScreenshot
+from social_news_screenshot import FacebookScreenshot
 
 # Khởi tạo với profile Chrome
 capturer = FacebookScreenshot(
@@ -96,7 +110,7 @@ print(f"Đã chụp {len(files)} ảnh")
 files = capturer.capture(
     url="https://www.facebook.com/permalink.php?story_fbid=123456",
     include_comments=True,
-    max_comments=50  # Lấy 50 bình luận đầu (0 = tất cả)
+    max_comments=50  # Giới hạn 50 bình luận chính đầu tiên (0 = tất cả)
 )
 ```
 
@@ -109,6 +123,40 @@ files = capturer.capture(
 )
 ```
 
+### Làm nổi bật một bình luận mục tiêu
+
+```python
+files = capturer.capture(
+    url="https://www.facebook.com/permalink.php?story_fbid=123456&comment_id=555",
+    highlight_target_comment=True
+)
+```
+
+Bạn cũng có thể truyền `target_comment_id` trực tiếp:
+
+```python
+files = capturer.capture(
+    url="https://www.facebook.com/permalink.php?story_fbid=123456",
+    target_comment_id="555",
+    highlight_target_comment=True
+)
+```
+
+Tính năng này không crop riêng comment mục tiêu. Ảnh vẫn là khung chụp bình thường của bài viết/comment thread, nhưng comment đích sẽ được vẽ viền nhạt để nổi bật so với các comment xung quanh.
+
+### Chụp Nhiều Comment ID Và Gom Chung Khung
+
+```python
+files = capturer.capture(
+    url="https://www.facebook.com/permalink.php?story_fbid=123456",
+    target_comment_ids=["555", "556", "900"],
+    highlight_target_comment=True,
+    capture_target_comment_frames=True
+)
+```
+
+Khi `capture_target_comment_frames=True`, thư viện chỉ chụp các khung có chứa comment mục tiêu. Khung target sẽ được crop lại theo vùng comment thay vì giữ nguyên toàn bộ viewport, để comment mục tiêu nằm gọn trong ảnh và không bị cắt cụt viền. Nếu nhiều comment nằm đủ gần để cùng lọt trong một khung nhìn hiện tại, chúng sẽ được highlight trong cùng một ảnh và không chụp tách thêm ảnh khác.
+
 ### Đường dẫn tùy chỉnh
 
 ```python
@@ -119,29 +167,186 @@ files = capturer.capture(
 )
 ```
 
+### Debug Target Comment
+
+Để kiểm tra chính xác node nào đang được match trong DOM, bạn có thể bật debug:
+
+```yaml
+comments:
+  target_debug:
+    enabled: true
+    max_text_length: 240
+    max_html_length: 700
+
+highlight:
+  target_comment:
+    debug:
+      enabled: true
+```
+
+Khi bật:
+- log sẽ in `href` anchor match
+- log sẽ in `anchor text`
+- log sẽ in `innerText` preview của node được chọn
+- log sẽ in `outerHTML` preview rút gọn
+- log sẽ in `getBoundingClientRect()`
+- khung comment mục tiêu sẽ chuyển sang style đỏ rõ hơn để dễ đối chiếu trên ảnh
+
 ## ⚙️ Cấu Hình
 
 Chỉnh sửa file `config.yaml` để tùy chỉnh:
 
 ```yaml
 browser:
+  type: chrome              # Hiện tại chỉ hỗ trợ Chrome
+  profile_path: ""          # Có thể để trống nếu truyền qua constructor
   window_size: [1920, 1080]  # Kích thước cửa sổ
   headless: false            # Chạy ẩn hay hiện giao diện
   chrome_binary: ""          # Đường dẫn chrome.exe (để trống = tự động)
                              # VD: C:/Program Files/Google/Chrome/Application/chrome.exe
+  cleanup_existing_sessions: false  # Chỉ dọn session WebDriver cũ do tool tạo ra
+
+session:
+  fresh_session: false       # true = bỏ qua profile, mở session mới
+  bootstrap_url: "https://www.facebook.com/"
+
+  user_agent:
+    enabled: false
+    source: "file"           # file | sqlite
+    path: ""                 # .txt/.json hoặc SQLite DB
+    field: "user_agent"
+    query: ""                # bắt buộc khi source = sqlite
+
+  cookies:
+    enabled: false
+    source: "file"           # file | sqlite
+    path: ""                 # JSON hoặc SQLite DB
+    json_key: "cookies"
+    query: ""                # bắt buộc khi source = sqlite
 
 capture:
   scroll_pause: 2.0          # Thời gian đợi sau mỗi lần cuộn
   viewport_height: 1080      # Chiều cao mỗi phần chụp
+  target_frame_margin: 40    # Lề dọc khi chụp riêng các target comment
 
 highlight:
   background_color: "#FFFF00"  # Màu nền highlight
   text_color: "#000000"        # Màu chữ
+  target_comment:
+    border_color: "rgba(255, 255, 255, 0.85)"
+    background_color: "rgba(255, 255, 255, 0.08)"
+    border_width: 2
+    border_radius: 14
+    padding: 5
+    debug:
+      enabled: false
+      border_color: "rgba(255, 64, 64, 0.95)"
+      border_width: 3
+
+comments:
+  target_search_max_attempts: 12 # Số vòng thử mở rộng để tìm comment mục tiêu
+  target_debug:
+    enabled: false
+    max_text_length: 240
+    max_html_length: 700
 
 output:
   format: "png"              # Định dạng ảnh
   base_dir: "screenshots"    # Thư mục gốc
 ```
+
+## 🧪 Phát Triển
+
+Chạy test:
+
+```bash
+python -m unittest tests.test_basic
+```
+
+Chạy script local:
+
+```bash
+python scripts/test_capture.py --url "<facebook-url>" --profile-path "<chrome-user-data-dir>"
+python scripts/find_chrome_profile.py
+```
+
+Build package:
+
+```bash
+python -m pip install build
+python -m build
+```
+
+### Fresh Session Với Cookies Và User-Agent
+
+Bạn có thể mở browser bằng session sạch, không dùng Chrome profile cũ, rồi inject cookies/User-Agent từ file hoặc SQLite DB.
+
+Ví dụ file JSON cookies:
+
+```json
+{
+  "cookies": [
+    {
+      "name": "c_user",
+      "value": "123456",
+      "domain": ".facebook.com",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax"
+    }
+  ]
+}
+```
+
+Ví dụ file text user-agent:
+
+```text
+Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0 Safari/537.36
+```
+
+Ví dụ cấu hình:
+
+```yaml
+session:
+  fresh_session: true
+  bootstrap_url: "https://www.facebook.com/"
+
+  user_agent:
+    enabled: true
+    source: "file"
+    path: "secrets/user_agent.txt"
+
+  cookies:
+    enabled: true
+    source: "file"
+    path: "secrets/facebook_cookies.json"
+```
+
+Ví dụ SQLite:
+
+```yaml
+session:
+  fresh_session: true
+
+  user_agent:
+    enabled: true
+    source: "sqlite"
+    path: "secrets/session.sqlite"
+    query: "SELECT user_agent FROM browser_profiles WHERE profile_id = 1 LIMIT 1"
+    field: "user_agent"
+
+  cookies:
+    enabled: true
+    source: "sqlite"
+    path: "secrets/session.sqlite"
+    query: "SELECT name, value, domain, path, secure, http_only FROM cookies WHERE domain LIKE '%facebook.com%'"
+```
+
+Lưu ý:
+- Nguồn `db` hiện được hỗ trợ theo dạng SQLite, vì thư viện dùng `sqlite3` có sẵn trong Python.
+- Nếu dùng cookies từ database trình duyệt gốc, giá trị cookie cần là dữ liệu đã giải mã.
+- Khi bật `fresh_session`, bạn có thể không cần truyền `profile_path` nếu cookies đủ để xác thực.
 
 ## 📁 Cấu Trúc File Đầu Ra
 
@@ -174,9 +379,13 @@ screenshots/
 
 - `url` (str, bắt buộc): URL bài viết Facebook
 - `include_comments` (bool): Có chụp bình luận không (mặc định: False)
-- `max_comments` (int): Số bình luận tối đa, 0 = tất cả (mặc định: 0)
+- `max_comments` (int): Số bình luận chính tối đa, 0 = tất cả (mặc định: 0)
 - `show_address_bar` (bool): Hiển thị thanh địa chỉ (mặc định: True)
 - `highlight_keywords` (list): Danh sách từ khóa cần tô sáng (mặc định: [])
+- `target_comment_id` (str): ID bình luận mục tiêu cần làm nổi bật (mặc định: None)
+- `target_comment_ids` (list): Danh sách ID bình luận mục tiêu cần làm nổi bật (mặc định: [])
+- `highlight_target_comment` (bool): Vẽ khung quanh bình luận mục tiêu. Nếu để `None`, thư viện sẽ tự bật khi URL hoặc tham số đầu vào có target comment
+- `capture_target_comment_frames` (bool): Chỉ chụp các khung có chứa target comment và gom các target gần nhau vào cùng ảnh. Nếu để `None`, thư viện sẽ tự bật khi có target comment
 - `output_dir` (str): Đường dẫn tùy chỉnh (mặc định: None)
 - `use_date_structure` (bool): Dùng cấu trúc năm/tháng/ngày (mặc định: True)
 
@@ -203,10 +412,17 @@ screenshots/
 - Thư viện KHÔNG thêm watermark hoặc URL vào ảnh
 - URL hiển thị trên thanh địa chỉ trình duyệt khi chụp
 - Cần profile Chrome đã đăng nhập Facebook
+- `cleanup_existing_sessions` chỉ dọn các phiên WebDriver cũ do thư viện đã spawn, không kill Chrome toàn máy
+- Public import được hỗ trợ là `social_news_screenshot`; package `src` chỉ được giữ lại để tương thích ngược
+- `session.user_agent` hỗ trợ `value`, `file`, hoặc SQLite query; `session.cookies` hỗ trợ JSON file, `values`, hoặc SQLite query
+- Nếu URL Facebook chứa `comment_id` hoặc `reply_comment_id`, thư viện có thể dùng chính ID đó làm bình luận mục tiêu để highlight
+- Logic tìm comment hiện tại là: tìm `a[href]` chứa `comment_id`/`reply_comment_id`, rồi đi lên ancestor gần nhất có chứa `div[role="article"]`
+- `comments.target_debug` dùng để log sâu hơn node target comment đã match
+- `highlight.target_comment.debug` dùng để bật style highlight mạnh hơn khi debug
 
 ## 📄 License
 
-MIT License
+MIT License, xem file [LICENSE](LICENSE).
 
 ## 🤝 Đóng Góp
 

@@ -2,19 +2,40 @@
 
 # Cấu hình trình duyệt
 browser:
-  type: chrome                    # chrome hoặc edge
+  type: chrome                    # Hiện tại chỉ hỗ trợ Chrome
   headless: false                 # false = hiện giao diện, true = chạy ẩn
   window_size: [1920, 1080]       # Kích thước cửa sổ [rộng, cao]
-  profile_path: "C:/Users/daikl/AppData/Local/Google/Chrome for Testing/User Data"                # Đường dẫn profile (để trống = hỏi khi chạy)
-  chrome_binary: "D:/2. Tool/chrome-win64/chrome-win64/chrome.exe"               # Đường dẫn đến chrome.exe (để trống = tự động tìm)
+  profile_path: ""                # Có thể để trống nếu truyền profile_path vào constructor
+  chrome_binary: ""               # Đường dẫn đến chrome.exe (để trống = tự động tìm)
                                   # Windows: C:/Program Files/Google/Chrome/Application/chrome.exe
                                   # Mac: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
                                   # Linux: /usr/bin/google-chrome
-  chromedriver_path: "D:/2. Tool/Dev/1. Library/SocialNewsScreenshot/chromedriver/chromedriver.exe"           # Đường dẫn đến chromedriver.exe (để trống = tự động tải)
+  chromedriver_path: ""           # Đường dẫn đến chromedriver.exe (để trống = tự động tải)
                                   # Windows: D:/Tools/chromedriver-win64/chromedriver.exe
                                   # Mac: /usr/local/bin/chromedriver
                                   # Linux: /usr/bin/chromedriver
-  kill_existing_chrome: true      # Tự động kill các tiến trình Chrome ma trước khi khởi động
+  cleanup_existing_sessions: false # Chỉ dọn các phiên WebDriver cũ do tool tạo ra
+
+# Bootstrap session sạch bằng cookies/User-Agent
+session:
+  fresh_session: false            # true = bỏ qua profile, mở session mới rồi inject cookies
+  bootstrap_url: "https://www.facebook.com/"
+
+  user_agent:
+    enabled: false
+    source: "file"                # file | sqlite
+    path: ""                      # file .txt/.json hoặc đường dẫn SQLite DB
+    field: "user_agent"           # dùng cho JSON object hoặc SQLite row
+    query: ""                     # bắt buộc khi source = sqlite
+    value: ""                     # cho phép set trực tiếp nếu không muốn dùng file/db
+
+  cookies:
+    enabled: false
+    source: "file"                # file | sqlite
+    path: ""                      # file JSON hoặc đường dẫn SQLite DB
+    json_key: "cookies"           # key chứa mảng cookies khi source = file + JSON object
+    query: ""                     # bắt buộc khi source = sqlite
+    values: []                    # cho phép set trực tiếp mảng cookies nếu không muốn dùng file/db
 
 # Cấu hình DOM Selectors cho Facebook
 facebook_selectors:
@@ -47,6 +68,11 @@ facebook_selectors:
 comments:
   enabled: true                    # Bật/tắt thu thập bình luận
   sort_by: "all"                   # all, newest, most_relevant
+  target_search_max_attempts: 12   # Số vòng thử load/tìm comment mục tiêu
+  target_debug:
+    enabled: true
+    max_text_length: 240
+    max_html_length: 700
   
   # Cấp độ bình luận cần tải
   load_level: "all"                # main_only, level_1, level_2, all
@@ -70,6 +96,9 @@ capture:
   load_timeout: 30                # Timeout tải trang (giây)
   viewport_height: 1080           # Chiều cao mỗi phần chụp (pixel)
   scroll_step: 900                # Khoảng cách mỗi lần cuộn (pixel)
+  target_frame_margin: 40         # Lề dọc khi chụp riêng các khung chứa target comment
+  target_frame_min_height: 420    # Chiều cao tối thiểu của khung target để vẫn giữ comment xung quanh
+  target_frame_side_margin: 48    # Lề ngang để khung viền target không bị cắt
 
 # Cấu hình highlight từ khóa
 highlight:
@@ -77,6 +106,25 @@ highlight:
   background_color: "#FFFF00"     # Màu nền (vàng)
   text_color: "#000000"           # Màu chữ (đen)
   keywords: []                    # Danh sách từ khóa mặc định
+  target_comment:
+    border_color: "rgba(255, 64, 64, 0.95)"
+    background_color: "transparent"
+    border_width: 3
+    border_radius: 14
+    padding: 5
+    padding_x: -5
+    padding_y: 5
+    box_shadow: "none"
+    debug:
+      enabled: true
+      border_color: "rgba(255, 64, 64, 0.95)"
+      background_color: "transparent"
+      border_width: 3
+      border_radius: 14
+      padding: 5
+      padding_x: -5
+      padding_y: 5
+      box_shadow: "none"
 
 # Cấu hình đầu ra
 output:

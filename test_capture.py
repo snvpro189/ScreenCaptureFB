@@ -2,21 +2,49 @@
 Script test chụp ảnh màn hình bài viết Facebook
 """
 
+import argparse
+import os
 import sys
 from pathlib import Path
-from src.facebook_screenshot import FacebookScreenshot
 
-# URL bài viết cần chụp
-TEST_URL = "https://www.facebook.com/phamvankhanh2207/posts/pfbid0LVhoyah7P48rSfQzQDEhDw5Bj1x4Jn58HZKf2uR6iXu97pkzFfVDgFsSHrYK3CtGl"
+from social_news_screenshot import FacebookScreenshot
 
-# Đường dẫn Chrome Profile
-# Lưu ý: Bỏ phần /Default ở cuối
-PROFILE_PATH = r"C:\Users\daikl\AppData\Local\Google\Chrome for Testing\User Data"
-print(f"Sử dụng Chrome Profile: {PROFILE_PATH}")
+def parse_args():
+    """Đọc tham số từ command line hoặc environment variables."""
+    parser = argparse.ArgumentParser(description="Test chụp ảnh màn hình bài viết Facebook")
+    parser.add_argument(
+        "--url",
+        default=os.getenv("FACEBOOK_TEST_URL"),
+        help="URL bài viết Facebook cần chụp. Có thể set qua env FACEBOOK_TEST_URL.",
+    )
+    parser.add_argument(
+        "--profile-path",
+        default=os.getenv("FACEBOOK_PROFILE_PATH"),
+        help="Đường dẫn Chrome profile. Có thể set qua env FACEBOOK_PROFILE_PATH.",
+    )
+    parser.add_argument(
+        "--config-file",
+        default="config.yaml",
+        help="Đường dẫn file cấu hình YAML.",
+    )
+    return parser.parse_args()
 
-# Kiểm tra profile có tồn tại không
-if not Path(PROFILE_PATH).exists():
-    print(f"❌ LỖOI: Không tìm thấy Chrome Profile tại: {PROFILE_PATH}")
+
+args = parse_args()
+test_url = args.url
+profile_path = args.profile_path
+
+if not test_url:
+    print("❌ LỖI: Chưa có URL test. Hãy truyền --url hoặc set FACEBOOK_TEST_URL.")
+    sys.exit(1)
+
+if profile_path:
+    print(f"Sử dụng Chrome Profile: {profile_path}")
+else:
+    print("Không truyền Chrome Profile. Script sẽ dựa vào config/session bootstrap nếu có.")
+
+if profile_path and not Path(profile_path).exists():
+    print(f"❌ LỖI: Không tìm thấy Chrome Profile tại: {profile_path}")
     print("\nHướng dẫn tìm Chrome Profile:")
     print("1. Mở Chrome")
     print("2. Gõ: chrome://version")
@@ -30,15 +58,15 @@ print("="*60)
 try:
     # Khởi tạo thư viện
     print("\n[1/3] Đang khởi tạo thư viện...")
-    capturer = FacebookScreenshot(profile_path=PROFILE_PATH)
+    capturer = FacebookScreenshot(profile_path=profile_path, config_file=args.config_file)
     
     # Chụp ảnh
     print("\n[2/3] Đang chụp ảnh màn hình...")
-    print(f"URL: {TEST_URL}")
+    print(f"URL: {test_url}")
     
     files = capturer.capture(
-        url=TEST_URL,
-        include_comments=True,      # Không chụp bình luận (test nhanh)
+        url=test_url,
+        include_comments=True,      # Có chụp bình luận để test luồng đầy đủ
         show_address_bar=True,       # Hiển thị thanh địa chỉ
         highlight_keywords=[],       # Không highlight từ khóa
         use_date_structure=True      # Dùng cấu trúc năm/tháng/ngày

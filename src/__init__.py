@@ -1,6 +1,7 @@
 """
-Facebook Screenshot Library
-Thư viện chụp ảnh màn hình bài viết Facebook với khả năng tùy chỉnh cao
+Legacy compatibility package.
+
+Public imports should prefer `social_news_screenshot`.
 """
 
 from .facebook_screenshot import FacebookScreenshot

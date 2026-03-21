@@ -2,7 +2,7 @@
 Ví dụ sử dụng nâng cao Facebook Screenshot Library
 """
 
-from src.facebook_screenshot import FacebookScreenshot
+from social_news_screenshot import FacebookScreenshot
 
 PROFILE_PATH = "C:/Users/YourUsername/AppData/Local/Google/Chrome/User Data"
 
@@ -49,7 +49,7 @@ def example_full_options():
     files = capturer.capture(
         url="https://www.facebook.com/permalink.php?story_fbid=123456",
         include_comments=True,
-        max_comments=50,
+        max_comments=50,  # Giới hạn 50 bình luận chính đầu
         show_address_bar=True,
         highlight_keywords=["Hà Nội", "TP.HCM"],
         output_dir="D:/Screenshots",

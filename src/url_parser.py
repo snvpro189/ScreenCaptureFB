@@ -42,6 +42,8 @@ class URLParser:
         
         # Trích xuất ID bài viết (nếu có)
         post_id = self._extract_post_id(url)
+        target_comment_id = self._extract_target_comment_id(url)
+        parent_comment_id = self._extract_parent_comment_id(url)
         
         # Tạo tên thư mục từ URL
         folder_name = self._create_folder_name(url, post_id)
@@ -50,6 +52,9 @@ class URLParser:
             'original_url': url,
             'normalized_url': normalized_url,
             'post_id': post_id,
+            'target_comment_id': target_comment_id,
+            'target_comment_ids': [target_comment_id] if target_comment_id else [],
+            'parent_comment_id': parent_comment_id,
             'folder_name': folder_name,
             'domain': parsed.netloc
         }
@@ -101,6 +106,33 @@ class URLParser:
                 return match.group(1)
         
         # Nếu không tìm thấy, trả về None
+        return None
+
+    def _extract_target_comment_id(self, url: str) -> str:
+        """
+        Trích xuất ID bình luận mục tiêu từ URL nếu có.
+
+        Ưu tiên reply_comment_id vì đây thường là comment đích cụ thể hơn.
+        """
+        parsed = urlparse(url)
+        query = parse_qs(parsed.query)
+
+        for key in ('reply_comment_id', 'comment_id'):
+            values = query.get(key)
+            if values and values[0]:
+                return values[0]
+
+        return None
+
+    def _extract_parent_comment_id(self, url: str) -> str:
+        """
+        Trích xuất comment_id cha nếu URL đang trỏ đến reply.
+        """
+        parsed = urlparse(url)
+        query = parse_qs(parsed.query)
+        values = query.get('comment_id')
+        if values and values[0]:
+            return values[0]
         return None
     
     def _create_folder_name(self, url: str, post_id: str = None) -> str:

@@ -5,6 +5,8 @@ Script tìm đường dẫn Chrome Profile
 import os
 from pathlib import Path
 
+print("Lưu ý: script này phục vụ môi trường local. Thư viện chính không phụ thuộc vào file này.")
+
 print("=" * 60)
 print("TÌM ĐƯỜNG DẪN CHROME PROFILE")
 print("=" * 60)

@@ -118,6 +118,111 @@ class UIProcessor:
             self.logger.info(f"Đã highlight thành công {len(keywords)} từ khóa")
         except JavascriptException as e:
             self.logger.error(f"Lỗi khi highlight từ khóa: {str(e)}")
+
+    def highlight_target_comment(self, comment_element):
+        """
+        Vẽ khung nhạt để làm nổi bật bình luận mục tiêu trong ảnh chụp.
+
+        Tham số:
+            comment_element: WebElement của comment cần highlight
+        """
+        if not comment_element:
+            self.logger.warning("Không có comment element để highlight")
+            return
+
+        target_config = self.config.get('target_comment', {})
+        border_color = target_config.get('border_color', 'rgba(255, 255, 255, 0.95)')
+        background_color = target_config.get('background_color', 'transparent')
+        border_width = target_config.get('border_width', 2)
+        border_radius = target_config.get('border_radius', 14)
+        box_shadow = target_config.get('box_shadow', 'none')
+        padding_x = target_config.get('padding_x', target_config.get('padding', 5))
+        padding_y = target_config.get('padding_y', target_config.get('padding', 5))
+        debug_style = target_config.get('debug', {})
+
+        if debug_style.get('enabled', False):
+            border_color = debug_style.get('border_color', 'rgba(255, 64, 64, 0.95)')
+            background_color = debug_style.get('background_color', 'transparent')
+            border_width = debug_style.get('border_width', max(border_width, 3))
+            border_radius = debug_style.get('border_radius', border_radius)
+            box_shadow = debug_style.get('box_shadow', 'none')
+            padding_x = debug_style.get('padding_x', debug_style.get('padding', padding_x))
+            padding_y = debug_style.get('padding_y', debug_style.get('padding', padding_y))
+
+        script = """
+        var el = arguments[0];
+        var borderColor = arguments[1];
+        var backgroundColor = arguments[2];
+        var borderWidth = arguments[3];
+        var borderRadius = arguments[4];
+        var boxShadow = arguments[5];
+        var paddingX = arguments[6];
+        var paddingY = arguments[7];
+        var radiusOffset = Math.max(0, paddingX, paddingY);
+
+        el.setAttribute('data-fb-target-comment', 'true');
+        el.style.position = window.getComputedStyle(el).position === 'static' ? 'relative' : el.style.position;
+        el.style.boxSizing = 'border-box';
+        el.style.backgroundColor = backgroundColor;
+        el.style.boxShadow = 'none';
+        el.style.scrollMarginTop = '120px';
+        el.style.scrollMarginBottom = '120px';
+
+        var existing = el.querySelectorAll('[data-fb-target-comment-overlay="true"]');
+        for (var i = 0; i < existing.length; i++) {
+            existing[i].remove();
+        }
+
+        var overlay = document.createElement('div');
+        overlay.setAttribute('data-fb-target-comment-overlay', 'true');
+        overlay.style.position = 'absolute';
+        overlay.style.top = (-paddingY) + 'px';
+        overlay.style.right = (-paddingX) + 'px';
+        overlay.style.bottom = (-paddingY) + 'px';
+        overlay.style.left = (-paddingX) + 'px';
+        overlay.style.pointerEvents = 'none';
+        overlay.style.boxSizing = 'border-box';
+        overlay.style.border = borderWidth + 'px solid ' + borderColor;
+        overlay.style.borderRadius = (borderRadius + radiusOffset) + 'px';
+        overlay.style.backgroundColor = 'transparent';
+        overlay.style.boxShadow = boxShadow;
+        overlay.style.zIndex = '2147483647';
+
+        el.appendChild(overlay);
+        """
+
+        try:
+            self.driver.execute_script(
+                script,
+                comment_element,
+                border_color,
+                background_color,
+                border_width,
+                border_radius,
+                box_shadow,
+                padding_x,
+                padding_y
+            )
+            self.logger.info("Đã highlight comment mục tiêu bằng khung nhạt")
+        except JavascriptException as e:
+            self.logger.error(f"Lỗi khi highlight comment mục tiêu: {str(e)}")
+
+    def highlight_target_comments(self, comment_elements):
+        """
+        Highlight nhiều comment mục tiêu.
+
+        Tham số:
+            comment_elements: Iterable các WebElement
+        """
+        count = 0
+        for element in comment_elements or []:
+            if not element:
+                continue
+            self.highlight_target_comment(element)
+            count += 1
+
+        if count > 0:
+            self.logger.info("Đã áp dụng highlight cho %s comment mục tiêu", count)
     
     def adjust_viewport(self, width: int = None, height: int = None):
         """

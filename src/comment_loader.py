@@ -108,11 +108,11 @@ class CommentLoader:
 
     def _load_all_main_comments(self):
         """
-        Tải TẤT CẢ bình luận chính 1 lượt để đếm
-        (Không quan tâm đến max_main_comments ở bước này)
+        Tải bình luận chính cho đến khi đạt max_main_comments hoặc hết nút
         """
         max_attempts = self.config.get('max_load_attempts', 100)
         wait_time = self.config.get('wait_after_click', 2.0)
+        max_main = self.config.get('max_main_comments', 0)
 
         # Đếm số bình luận chính ban đầu
         initial_count = self._count_comments('main')
@@ -121,10 +121,19 @@ class CommentLoader:
         view_more_xpath = self.dom.selectors.get('view_more_comments')
         loaded_count = 0
 
-        self.logger.info("Đang tải TẤT CẢ bình luận chính 1 lượt...")
+        if max_main > 0:
+            self.logger.info(f"Đang tải bình luận chính (tối đa {max_main})...")
+        else:
+            self.logger.info("Đang tải TẤT CẢ bình luận chính...")
 
         for attempt in range(max_attempts):
             try:
+                # Kiểm tra đã đủ chưa
+                current_count = self._count_comments('main')
+                if max_main > 0 and current_count >= max_main:
+                    self.logger.info(f"Đã đủ {max_main} bình luận chính")
+                    break
+
                 # Tìm nút "Xem thêm bình luận"
                 button = self.dom.find_element_safe(view_more_xpath)
 
@@ -200,122 +209,6 @@ class CommentLoader:
 
         self.logger.info("Hoàn tất tải reply theo thứ tự")
 
-    def _load_more_replies_in_comment(self, main_comment_element):
-        """
-        Tải thêm reply cấp 1 bằng nút "Xem phản hồi khác"
-        trong phạm vi MỘT bình luận chính
-        """
-        wait_time = self.config.get('wait_after_click', 2.0)
-        max_level1 = self.config.get('max_level1_replies', 0)
-        max_attempts = 20
-
-        for _ in range(max_attempts):
-            try:
-                # Đếm reply cấp 1 hiện tại
-                current_count = self._count_level1_in_comment(main_comment_element)
-
-                # Kiểm tra đã đủ chưa
-                if max_level1 > 0 and current_count >= max_level1:
-                    self.logger.debug(f"Đã đủ {max_level1} reply cấp 1")
-                    break
-                # Tìm nút "Xem phản hồi khác" trong bình luận này
-                button = self.dom.find_element_safe(
-                    ".//span[contains(@class,'html-span')]//span[contains(text(),'View more replies') or contains(text(),'Xem phản hồi khác')]",
-                    parent=main_comment_element
-                )
-
-                if not button:
-                    break
-
-                # Cuộn và click
-                self.driver.execute_script(
-                    "arguments[0].scrollIntoView({block: 'center'});",
-                    button
-                )
-                time.sleep(0.5)
-                self.driver.execute_script("arguments[0].click();", button)
-                time.sleep(wait_time)
-
-            except Exception:
-                break
-
-    def _load_level2_replies_in_comment(self, main_comment_element, load_level: str):
-        """
-        Tải reply cấp 2 trong phạm vi MỘT bình luận chính
-        """
-        wait_time = self.config.get('wait_after_click', 2.0)
-
-        # Tìm tất cả reply cấp 1 trong bình luận chính này
-        level1_replies = self.dom.find_elements_safe(
-            ".//div[contains(@aria-label,'Phản hồi bình luận của')]",
-            parent=main_comment_element
-        )
-
-        for level1_reply in level1_replies:
-            try:
-                # Tìm nút "đã trả lời" trong reply cấp 1 này
-                reply_button = self.dom.find_element_safe(
-                    ".//div[@role='button']//span[contains(text(),'đã trả lời') or contains(text(),'replied')]",
-                    parent=level1_reply
-                )
-
-                if not reply_button:
-                    continue
-
-                # Cuộn và click
-                self.driver.execute_script(
-                    "arguments[0].scrollIntoView({block: 'center'});",
-                    reply_button
-                )
-                time.sleep(0.5)
-                self.driver.execute_script("arguments[0].click();", reply_button)
-                time.sleep(wait_time)
-
-                # Nếu load_level == "all", tải thêm "Xem phản hồi khác"
-                if load_level == "all":
-                    self._load_more_replies_in_level1(level1_reply)
-
-            except Exception:
-                continue
-    def _load_more_replies_in_level1(self, level1_reply_element):
-        """
-        Tải thêm reply cấp 2 bằng nút "Xem phản hồi khác"
-        trong phạm vi MỘT reply cấp 1
-        """
-        wait_time = self.config.get('wait_after_click', 2.0)
-        max_level2 = self.config.get('max_level2_replies', 0)
-        max_attempts = 20
-
-        for _ in range(max_attempts):
-            try:
-                # Đếm reply cấp 2 hiện tại
-                current_count = self._count_level2_in_reply(level1_reply_element)
-
-                # Kiểm tra đã đủ chưa
-                if max_level2 > 0 and current_count >= max_level2:
-                    break
-
-                # Tìm nút "Xem phản hồi khác" trong reply cấp 1 này
-                button = self.dom.find_element_safe(
-                    ".//span[contains(@class,'html-span')]//span[contains(text(),'View more replies') or contains(text(),'Xem phản hồi khác')]",
-                    parent=level1_reply_element
-                )
-
-                if not button:
-                    break
-
-                # Cuộn và click
-                self.driver.execute_script(
-                    "arguments[0].scrollIntoView({block: 'center'});",
-                    button
-                )
-                time.sleep(0.5)
-                self.driver.execute_script("arguments[0].click();", button)
-                time.sleep(wait_time)
-
-            except Exception:
-                break
-
     def _load_level1_for_comment(self, main_comment_element, comment_num: int, max_level1: int, load_level: str):
         """
         Tải reply cấp 1 cho MỘT bình luận chính
@@ -328,8 +221,9 @@ class CommentLoader:
         """
         wait_time = self.config.get('wait_after_click', 2.0)
         # Tìm nút "đã trả lời" trong bình luận chính này
+        reply_button_xpath = self.dom.selectors.get('view_replies_button')
         reply_button = self.dom.find_element_safe(
-            ".//div[@role='button']//span[contains(text(),'đã trả lời') or contains(text(),'replied')]",
+            reply_button_xpath,
             parent=main_comment_element
         )
 
@@ -368,6 +262,7 @@ class CommentLoader:
         """
         wait_time = self.config.get('wait_after_click', 2.0)
         max_attempts = 20
+        more_replies_xpath = self.dom.selectors.get('view_more_replies')
 
         for _ in range(max_attempts):
             try:
@@ -380,7 +275,7 @@ class CommentLoader:
                     break
                 # Tìm nút "Xem phản hồi khác" trong bình luận này
                 button = self.dom.find_element_safe(
-                    ".//span[contains(@class,'html-span')]//span[contains(text(),'View more replies') or contains(text(),'Xem phản hồi khác')]",
+                    more_replies_xpath,
                     parent=main_comment_element
                 )
 
@@ -404,6 +299,7 @@ class CommentLoader:
     def _load_level2_for_comment(self, main_comment_element, comment_num: int, load_level: str):
         """
         Tải reply cấp 2 cho TẤT CẢ reply cấp 1 trong MỘT bình luận chính
+        Tìm lại level1_replies mỗi lần loop để tránh StaleElementReferenceException
 
         Tham số:
             main_comment_element: WebElement của bình luận chính
@@ -412,21 +308,36 @@ class CommentLoader:
         """
         wait_time = self.config.get('wait_after_click', 2.0)
         max_level2 = self.config.get('max_level2_replies', 0)
+        level1_counter_xpath = self.dom.selectors.get('comment_level1_counter')
+        reply_button_xpath = self.dom.selectors.get('view_replies_button')
 
-        # Tìm tất cả reply cấp 1 trong bình luận chính này
-        level1_replies = self.dom.find_elements_safe(
-            ".//div[contains(@aria-label,'Phản hồi bình luận của')]",
+        # Đếm tổng số reply cấp 1 ban đầu
+        initial_level1_count = len(self.dom.find_elements_safe(
+            level1_counter_xpath,
             parent=main_comment_element
-        )
+        ))
+        self.logger.info(f"  Comment #{comment_num}: Xử lý {initial_level1_count} reply cấp 1 để load cấp 2")
 
-        self.logger.info(f"  Comment #{comment_num}: Xử lý {len(level1_replies)} reply cấp 1 để load cấp 2")
-        for j, level1_reply in enumerate(level1_replies):
-            reply_num = j + 1
-
+        # Loop theo index thay vì cache list
+        reply_num = 0
+        while True:
             try:
+                # Tìm lại tất cả reply cấp 1 mỗi lần loop (tránh stale element)
+                level1_replies = self.dom.find_elements_safe(
+                    level1_counter_xpath,
+                    parent=main_comment_element
+                )
+
+                # Nếu đã xử lý hết
+                if reply_num >= len(level1_replies):
+                    break
+
+                level1_reply = level1_replies[reply_num]
+                reply_num += 1
+
                 # Tìm nút "đã trả lời" trong reply cấp 1 này
                 reply_button = self.dom.find_element_safe(
-                    ".//div[@role='button']//span[contains(text(),'đã trả lời') or contains(text(),'replied')]",
+                    reply_button_xpath,
                     parent=level1_reply
                 )
 
@@ -464,6 +375,8 @@ class CommentLoader:
         """
         wait_time = self.config.get('wait_after_click', 2.0)
         max_attempts = 20
+        more_replies_xpath = self.dom.selectors.get('view_more_replies')
+
         for _ in range(max_attempts):
             try:
                 # Đếm reply cấp 2 hiện tại
@@ -475,7 +388,7 @@ class CommentLoader:
 
                 # Tìm nút "Xem phản hồi khác" trong reply cấp 1 này
                 button = self.dom.find_element_safe(
-                    ".//span[contains(@class,'html-span')]//span[contains(text(),'View more replies') or contains(text(),'Xem phản hồi khác')]",
+                    more_replies_xpath,
                     parent=level1_reply_element
                 )
 
@@ -541,7 +454,7 @@ class CommentLoader:
         Trả về:
             Số lượng reply cấp 1
         """
-        xpath = ".//div[contains(@aria-label,'Phản hồi bình luận của')]"
+        xpath = self.dom.selectors.get('comment_level1_counter')
         replies = self.dom.find_elements_safe(xpath, parent=main_comment_element)
         return len(replies)
 
@@ -555,6 +468,6 @@ class CommentLoader:
         Trả về:
             Số lượng reply cấp 2
         """
-        xpath = ".//div[contains(@aria-label,'đáp lại phản hồi của')]/div[contains(@aria-label,'đáp lại phản hồi của')]"
+        xpath = self.dom.selectors.get('comment_level2_counter')
         replies = self.dom.find_elements_safe(xpath, parent=level1_reply_element)
         return len(replies)

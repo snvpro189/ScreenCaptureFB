@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "social-news-screenshot"
+version = "1.0.0"
+description = "Python library for capturing Facebook post screenshots with Selenium."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { file = "LICENSE" }
+authors = [
+  { name = "Social News Screenshot contributors" }
+]
+keywords = ["facebook", "selenium", "screenshot", "automation"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.8",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+  "selenium>=4.15.0",
+  "webdriver-manager>=4.0.0",
+  "PyYAML>=6.0.1",
+  "Pillow>=10.0.0",
+  "python-dateutil>=2.8.2",
+]
+
+[project.urls]
+Homepage = "https://github.com/yourusername/social-news-screenshot"
+Repository = "https://github.com/yourusername/social-news-screenshot"
+Issues = "https://github.com/yourusername/social-news-screenshot/issues"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["social_news_screenshot*", "src*"]
+

@@ -2,7 +2,7 @@
 Ví dụ sử dụng cơ bản Facebook Screenshot Library
 """
 
-from src.facebook_screenshot import FacebookScreenshot
+from social_news_screenshot import FacebookScreenshot
 
 # Đường dẫn đến profile Chrome đã đăng nhập Facebook
 # Windows: C:/Users/TenBan/AppData/Local/Google/Chrome/User Data
@@ -35,7 +35,7 @@ def example_with_comments():
     files = capturer.capture(
         url="https://www.facebook.com/permalink.php?story_fbid=123456",
         include_comments=True,
-        max_comments=20,  # Chỉ lấy 20 bình luận đầu
+        max_comments=20,  # Chỉ lấy 20 bình luận chính đầu
         show_address_bar=True
     )
     
