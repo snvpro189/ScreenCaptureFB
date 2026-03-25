@@ -91,6 +91,14 @@ class URLParser:
         Trả về:
             Post ID hoặc None nếu không tìm thấy
         """
+        parsed = urlparse(url)
+        stripped_path = parsed.path.strip('/')
+
+        # URL dạng https://www.facebook.com/<comment_id> thường là short-link
+        # redirect thẳng tới comment đích, không nên coi là post_id.
+        if re.fullmatch(r'\d{10,}', stripped_path):
+            return None
+
         # Các pattern phổ biến của URL Facebook
         patterns = [
             r'/posts/(\d+)',                    # /posts/123456
@@ -121,6 +129,10 @@ class URLParser:
             values = query.get(key)
             if values and values[0]:
                 return values[0]
+
+        stripped_path = parsed.path.strip('/')
+        if re.fullmatch(r'\d{10,}', stripped_path):
+            return stripped_path
 
         return None
 

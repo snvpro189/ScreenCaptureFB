@@ -251,21 +251,109 @@ class ScreenshotCapture:
 
     def _find_post_element(self):
         """Tìm post container element để lấy crop bounds."""
-        if self.include_address_bar:
-            xpath = self.selectors.get('post_container_full', '//hr/ancestor::div[3]')
-        else:
-            xpath = self.selectors.get(
+        primary_xpath = (
+            self.selectors.get('post_container_full', '//hr/ancestor::div[3]')
+            if self.include_address_bar
+            else self.selectors.get(
                 'post_container_content',
                 "//hr[contains(@class, 'html-hr')]/ancestor::div[1]/following-sibling::div"
             )
+        )
+        fallback_xpaths = self._build_post_xpath_fallbacks(primary_xpath)
 
-        try:
-            element = self.driver.find_element(By.XPATH, xpath)
-            self.logger.info(f"Tìm thấy post element: {xpath}")
+        for xpath in fallback_xpaths:
+            try:
+                elements = self.driver.find_elements(By.XPATH, xpath)
+            except Exception as exc:
+                self.logger.debug(f"Lỗi khi thử xpath {xpath}: {exc}")
+                continue
+
+            visible_elements = []
+            for element in elements:
+                try:
+                    rect = self.driver.execute_script("""
+                        var r = arguments[0].getBoundingClientRect();
+                        return {width: r.width, height: r.height, top: r.top, left: r.left};
+                    """, element)
+                except Exception:
+                    continue
+                if (rect or {}).get('width', 0) >= 180 and (rect or {}).get('height', 0) >= 120:
+                    visible_elements.append((element, rect))
+
+            if not visible_elements:
+                continue
+
+            visible_elements.sort(
+                key=lambda item: (
+                    -float(item[1].get('width', 0) * item[1].get('height', 0)),
+                    abs(float(item[1].get('top', 0))),
+                    abs(float(item[1].get('left', 0))),
+                )
+            )
+            self.logger.info(f"Tìm thấy post element bằng xpath fallback: {xpath}")
+            return visible_elements[0][0]
+
+        element = self._find_post_element_via_js()
+        if element is not None:
+            self.logger.info("Tìm thấy post element bằng heuristic JS fallback")
             return element
-        except Exception as e:
-            self.logger.error(f"Không tìm thấy post element: {xpath} — {e}")
-            raise
+
+        self.logger.warning("Không tìm thấy post element phù hợp, fallback sang full viewport")
+        return None
+
+    def _build_post_xpath_fallbacks(self, primary_xpath: str) -> list:
+        """Tạo danh sách xpath fallback cho nhiều layout Facebook khác nhau."""
+        candidates = []
+        for xpath in [
+            primary_xpath,
+            self.selectors.get('post_container_content'),
+            self.selectors.get('post_container_full'),
+            "//div[@role='article']",
+            "(//div[@role='main']//div[@role='article'])[1]",
+            "(//div[contains(@data-pagelet, 'FeedUnit')])[1]",
+            "(//div[contains(@data-pagelet, 'TahoeVideo')])[1]",
+            "(//div[@role='dialog']//div[@role='article'])[1]",
+            "(//div[@role='feed']//div[@role='article'])[1]",
+        ]:
+            normalized = str(xpath or "").strip()
+            if normalized and normalized not in candidates:
+                candidates.append(normalized)
+        return candidates
+
+    def _find_post_element_via_js(self):
+        """Fallback cuối: lấy container lớn nhất giống post trong viewport."""
+        try:
+            return self.driver.execute_script("""
+                var selectors = [
+                    'div[role="article"]',
+                    'div[data-pagelet*="FeedUnit"]',
+                    'div[role="main"] div[data-pagelet]',
+                    'div[role="dialog"] div[role="article"]'
+                ];
+
+                var best = null;
+                var bestScore = 0;
+                for (var s = 0; s < selectors.length; s++) {
+                    var nodes = document.querySelectorAll(selectors[s]);
+                    for (var i = 0; i < nodes.length; i++) {
+                        var rect = nodes[i].getBoundingClientRect();
+                        if (!rect || rect.width < 180 || rect.height < 120) continue;
+                        var score = rect.width * rect.height;
+                        if (rect.top < -window.innerHeight || rect.top > window.innerHeight * 1.5) {
+                            score = score * 0.5;
+                        }
+                        if (score > bestScore) {
+                            best = nodes[i];
+                            bestScore = score;
+                        }
+                    }
+                    if (best) return best;
+                }
+                return null;
+            """)
+        except Exception as exc:
+            self.logger.debug(f"JS fallback tìm post element thất bại: {exc}")
+            return None
 
     # ------------------------------------------------------------------
     # Private — crop
@@ -276,34 +364,95 @@ class ScreenshotCapture:
 
     def _get_crop_bounds(self, post_element, dpr: float) -> dict:
         """
-        Lấy tọa độ crop ngang từ post element.
-        Trả về dict {left, right} tính theo pixel ảnh (đã nhân dpr).
-        Crop dọc = toàn bộ viewport height.
+        Lấy tọa độ crop theo khung post/dialog thực tế để bỏ phần thừa.
         """
+        if post_element is None:
+            viewport = self.driver.execute_script("""
+                return {
+                    width: window.innerWidth || document.documentElement.clientWidth || 1920,
+                    height: window.innerHeight || document.documentElement.clientHeight || 1080
+                };
+            """) or {}
+            viewport_width = max(1, int(float(viewport.get('width', 1920))))
+            viewport_height = max(1, int(float(viewport.get('height', 1080))))
+            right = int(viewport_width * dpr)
+            bottom = int(viewport_height * dpr)
+            self.logger.info(
+                "Crop bounds fallback full viewport: left=0px, right=%spx, top=0px, bottom=%spx (dpr=%s)",
+                right,
+                bottom,
+                dpr
+            )
+            return {'left': 0, 'right': right, 'top': 0, 'bottom': bottom, 'dpr': dpr}
+
         rect = self.driver.execute_script("""
             var r = arguments[0].getBoundingClientRect();
-            return {left: r.left, width: r.width, right: r.right};
+            var dialog = document.querySelector('[role="dialog"]');
+            var dialogRect = null;
+            if (dialog) {
+                var dr = dialog.getBoundingClientRect();
+                if (dr.width > 200 && dr.height > 200) {
+                    dialogRect = {
+                        top: dr.top,
+                        right: dr.right,
+                        bottom: dr.bottom,
+                        left: dr.left,
+                        width: dr.width,
+                        height: dr.height
+                    };
+                }
+            }
+            return {
+                left: r.left,
+                width: r.width,
+                right: r.right,
+                top: r.top,
+                bottom: r.bottom,
+                dialog: dialogRect
+            };
         """, post_element)
 
-        left = int(rect['left'] * dpr)
-        right = int(rect['right'] * dpr)
+        effective_left = rect['left']
+        effective_right = rect['right']
+        effective_top = max(0, rect.get('top', 0))
+        effective_bottom = rect.get('bottom', 0)
 
-        # Đảm bảo không âm
+        dialog_rect = rect.get('dialog') or {}
+        if dialog_rect:
+            effective_left = min(effective_left, dialog_rect.get('left', effective_left))
+            effective_right = max(effective_right, dialog_rect.get('right', effective_right))
+            effective_top = max(0, dialog_rect.get('top', effective_top))
+            effective_bottom = max(effective_bottom, dialog_rect.get('bottom', effective_bottom))
+
+        left = int(effective_left * dpr)
+        right = int(effective_right * dpr)
+        top = int(effective_top * dpr)
+        bottom = int(effective_bottom * dpr)
+
         left = max(0, left)
+        top = max(0, top)
 
-        self.logger.info(f"Crop bounds: left={left}px, right={right}px (dpr={dpr})")
-        return {'left': left, 'right': right, 'dpr': dpr}
+        self.logger.info(
+            "Crop bounds: left=%spx, right=%spx, top=%spx, bottom=%spx (dpr=%s)",
+            left,
+            right,
+            top,
+            bottom,
+            dpr
+        )
+        return {'left': left, 'right': right, 'top': top, 'bottom': bottom, 'dpr': dpr}
 
     def _crop_to_post_area(self, screenshot_png: bytes, crop_bounds: dict) -> Image.Image:
-        """Crop ảnh viewport xuống chỉ còn vùng post (cắt ngang)."""
+        """Crop ảnh viewport xuống khung post/dialog thực tế."""
         img = Image.open(io.BytesIO(screenshot_png))
         img_width, img_height = img.size
 
         left = crop_bounds['left']
         right = min(crop_bounds['right'], img_width)
+        top = min(max(0, crop_bounds.get('top', 0)), img_height)
+        bottom = min(max(top + 1, crop_bounds.get('bottom', img_height)), img_height)
 
-        # Crop: (left, top, right, bottom)
-        cropped = img.crop((left, 0, right, img_height))
+        cropped = img.crop((left, top, right, bottom))
         return cropped
 
     def _crop_to_target_group_frame(self, screenshot_png: bytes, crop_bounds: dict,
@@ -327,6 +476,8 @@ class ScreenshotCapture:
         )
         vertical_bounds = self._calculate_target_vertical_bounds(
             viewport_height=viewport_height_css,
+            default_top=crop_bounds.get('top', 0) / dpr,
+            default_bottom=min(crop_bounds.get('bottom', img_height), img_height) / dpr,
             group_bounds=group_bounds,
         )
 
@@ -426,16 +577,23 @@ class ScreenshotCapture:
         return bounds
 
     def _calculate_target_vertical_bounds(self, viewport_height: float,
+                                          default_top: float = 0.0,
+                                          default_bottom: float = None,
                                           group_bounds: dict = None) -> dict:
         """
         Tính vùng crop dọc để target nằm gần giữa khung và không bị cắt cụt.
         """
         viewport_height = max(float(viewport_height or 0), 1.0)
+        default_top = max(0.0, float(default_top or 0.0))
+        default_bottom = (
+            min(viewport_height, float(default_bottom))
+            if default_bottom is not None else viewport_height
+        )
         margin = float(self.capture_config.get('target_frame_margin', 40))
         min_height = float(self.capture_config.get('target_frame_min_height', 420))
 
         if not group_bounds:
-            return {'top': 0.0, 'bottom': viewport_height}
+            return {'top': default_top, 'bottom': max(default_top + 1.0, default_bottom)}
 
         group_top = max(0.0, float(group_bounds.get('top', 0.0)))
         group_bottom = min(viewport_height, float(group_bounds.get('bottom', viewport_height)))
@@ -448,13 +606,13 @@ class ScreenshotCapture:
         top = group_center - (desired_height / 2.0)
         bottom = top + desired_height
 
-        if top < 0:
-            bottom = min(viewport_height, bottom - top)
-            top = 0.0
+        if top < default_top:
+            bottom = min(default_bottom, bottom + (default_top - top))
+            top = default_top
 
-        if bottom > viewport_height:
-            top = max(0.0, top - (bottom - viewport_height))
-            bottom = viewport_height
+        if bottom > default_bottom:
+            top = max(default_top, top - (bottom - default_bottom))
+            bottom = default_bottom
 
         return {'top': top, 'bottom': bottom}
 
