@@ -160,6 +160,31 @@ class UIProcessor:
         var paddingY = arguments[7];
         var radiusOffset = Math.max(0, paddingX, paddingY);
 
+        function readNumberAttr(node, name) {
+            var raw = node.getAttribute(name);
+            if (raw === null || raw === undefined || raw === '') return null;
+            var value = parseFloat(raw);
+            return Number.isFinite(value) ? value : null;
+        }
+
+        function applyAxisPadding(startValue, endValue, maxSize, paddingValue) {
+            var start = startValue;
+            var end = endValue;
+            if (paddingValue >= 0) {
+                start = startValue - paddingValue;
+                end = endValue + paddingValue;
+            } else {
+                start = startValue + Math.abs(paddingValue);
+                end = endValue - Math.abs(paddingValue);
+            }
+            start = Math.max(0, start);
+            end = Math.min(maxSize, end);
+            if (end <= start) {
+                return { start: startValue, end: endValue };
+            }
+            return { start: start, end: end };
+        }
+
         el.setAttribute('data-fb-target-comment', 'true');
         el.style.position = window.getComputedStyle(el).position === 'static' ? 'relative' : el.style.position;
         el.style.boxSizing = 'border-box';
@@ -176,17 +201,40 @@ class UIProcessor:
         var overlay = document.createElement('div');
         overlay.setAttribute('data-fb-target-comment-overlay', 'true');
         overlay.style.position = 'absolute';
-        overlay.style.top = (-paddingY) + 'px';
-        overlay.style.right = (-paddingX) + 'px';
-        overlay.style.bottom = (-paddingY) + 'px';
-        overlay.style.left = (-paddingX) + 'px';
         overlay.style.pointerEvents = 'none';
         overlay.style.boxSizing = 'border-box';
         overlay.style.border = borderWidth + 'px solid ' + borderColor;
-        overlay.style.borderRadius = (borderRadius + radiusOffset) + 'px';
         overlay.style.backgroundColor = 'transparent';
         overlay.style.boxShadow = boxShadow;
         overlay.style.zIndex = '2147483647';
+
+        var focusTop = readNumberAttr(el, 'data-fb-target-focus-top');
+        var focusRight = readNumberAttr(el, 'data-fb-target-focus-right');
+        var focusBottom = readNumberAttr(el, 'data-fb-target-focus-bottom');
+        var focusLeft = readNumberAttr(el, 'data-fb-target-focus-left');
+
+        if (
+            focusTop !== null &&
+            focusRight !== null &&
+            focusBottom !== null &&
+            focusLeft !== null &&
+            focusRight > focusLeft &&
+            focusBottom > focusTop
+        ) {
+            var widthBounds = applyAxisPadding(focusLeft, focusRight, el.clientWidth || el.offsetWidth || focusRight, paddingX);
+            var heightBounds = applyAxisPadding(focusTop, focusBottom, el.clientHeight || el.offsetHeight || focusBottom, paddingY);
+            overlay.style.top = heightBounds.start + 'px';
+            overlay.style.left = widthBounds.start + 'px';
+            overlay.style.width = Math.max(1, widthBounds.end - widthBounds.start) + 'px';
+            overlay.style.height = Math.max(1, heightBounds.end - heightBounds.start) + 'px';
+            overlay.style.borderRadius = borderRadius + 'px';
+        } else {
+            overlay.style.top = (-paddingY) + 'px';
+            overlay.style.right = (-paddingX) + 'px';
+            overlay.style.bottom = (-paddingY) + 'px';
+            overlay.style.left = (-paddingX) + 'px';
+            overlay.style.borderRadius = (borderRadius + radiusOffset) + 'px';
+        }
 
         el.appendChild(overlay);
         """

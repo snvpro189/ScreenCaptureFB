@@ -122,6 +122,24 @@ class TestFacebookDOMHandler(unittest.TestCase):
 
         self.assertEqual(result, fake_detail_payload)
 
+    def test_find_target_comment_details_uses_tight_container_heuristic(self):
+        driver = mock.Mock()
+        handler = FacebookDOMHandler(driver, {})
+        driver.execute_script.return_value = {}
+
+        handler.find_target_comment_details(["555"], max_text_length=180, max_html_length=420)
+
+        script, ids, max_text_length, max_html_length = driver.execute_script.call_args.args
+        self.assertIn("inspectCommentCandidate", script)
+        self.assertIn("countMatchingCommentAnchors", script)
+        self.assertIn("candidate_depth", script)
+        self.assertIn("comment_link_count", script)
+        self.assertIn("findFocusedCommentRect", script)
+        self.assertIn("data-fb-target-focus-top", script)
+        self.assertEqual(ids, ["555"])
+        self.assertEqual(max_text_length, 180)
+        self.assertEqual(max_html_length, 420)
+
 
 class TestValidators(unittest.TestCase):
     """Kiểm thử các hàm validator"""
@@ -495,6 +513,20 @@ class TestProcessKiller(unittest.TestCase):
 class TestScreenshotCapture(unittest.TestCase):
     """Kiểm thử logic gom target comments vào cùng khung hình."""
 
+    def test_build_post_xpath_fallbacks_prioritizes_reel_main_selector(self):
+        capturer = ScreenshotCapture(
+            mock.Mock(),
+            {"facebook_selectors": {"reel_container_main": "//div[@role='main'][1]"}}
+        )
+
+        fallbacks = capturer._build_post_xpath_fallbacks(
+            "//div[@role='article']",
+            capture_context={"is_reel": True},
+        )
+
+        self.assertEqual(fallbacks[0], "//div[@role='main'][1]")
+        self.assertEqual(fallbacks[1], "(//div[@role='main'])[1]")
+
     def test_group_target_positions_merges_close_targets(self):
         capturer = ScreenshotCapture(mock.Mock(), {"capture": {"target_frame_margin": 40}})
         positions = [
@@ -528,6 +560,26 @@ class TestScreenshotCapture(unittest.TestCase):
         capture_groups.assert_called_once()
         driver.execute_script.assert_not_called()
 
+    def test_capture_full_page_reel_stops_after_first_frame(self):
+        driver = mock.Mock()
+        driver.get_screenshot_as_png.return_value = b"fake_png"
+        fake_image = mock.Mock()
+        capturer = ScreenshotCapture(driver, {})
+
+        with mock.patch("src.screenshot_capture.time.sleep"), \
+             mock.patch.object(capturer, "_resolve_capture_context", return_value={"is_reel": True, "max_frames": 1}), \
+             mock.patch.object(capturer, "_get_device_pixel_ratio", return_value=1), \
+             mock.patch.object(capturer, "_find_scroll_container", return_value="null"), \
+             mock.patch.object(capturer, "_find_post_element", return_value=mock.Mock()), \
+             mock.patch.object(capturer, "_get_crop_bounds", return_value={"left": 0, "right": 100, "top": 0, "bottom": 100, "dpr": 1}), \
+             mock.patch.object(capturer, "_crop_to_post_area", return_value=fake_image):
+            result = capturer.capture_full_page(Path("screenshots"))
+
+        self.assertEqual(result, ["screenshots\\001.png"])
+        driver.get_screenshot_as_png.assert_called_once()
+        self.assertEqual(driver.execute_script.call_count, 1)
+        fake_image.save.assert_called_once_with("screenshots\\001.png")
+
     def test_calculate_target_vertical_bounds_centers_single_target(self):
         capturer = ScreenshotCapture(
             mock.Mock(),
@@ -559,7 +611,7 @@ class TestScreenshotCapture(unittest.TestCase):
     def test_calculate_target_horizontal_bounds_expands_around_target(self):
         capturer = ScreenshotCapture(
             mock.Mock(),
-            {"capture": {"target_frame_side_margin": 48}}
+            {"capture": {"target_frame_keep_post_width": False, "target_frame_side_margin": 48}}
         )
 
         bounds = capturer._calculate_target_horizontal_bounds(
@@ -571,6 +623,72 @@ class TestScreenshotCapture(unittest.TestCase):
 
         self.assertAlmostEqual(bounds["left"], 162.0)
         self.assertAlmostEqual(bounds["right"], 758.0)
+
+    def test_calculate_target_horizontal_bounds_keeps_post_width_by_default(self):
+        capturer = ScreenshotCapture(
+            mock.Mock(),
+            {"capture": {"target_frame_side_margin": 48}}
+        )
+
+        bounds = capturer._calculate_target_horizontal_bounds(
+            viewport_width=900,
+            default_left=200,
+            default_right=800,
+            group_bounds={"left": 210, "right": 710}
+        )
+
+        self.assertAlmostEqual(bounds["left"], 200.0)
+        self.assertAlmostEqual(bounds["right"], 800.0)
+
+    def test_get_group_viewport_bounds_uses_focus_rect_metadata(self):
+        driver = mock.Mock()
+        driver.execute_script.return_value = {
+            "top": 120,
+            "bottom": 220,
+            "left": 40,
+            "right": 200,
+            "height": 100,
+            "width": 160,
+        }
+        capturer = ScreenshotCapture(driver, {})
+
+        bounds = capturer._get_group_viewport_bounds(
+            {"comment_ids": ["c1"]},
+            {"c1": mock.Mock()},
+        )
+
+        self.assertEqual(bounds["left"], 40)
+        self.assertEqual(bounds["right"], 200)
+        script = driver.execute_script.call_args.args[0]
+        self.assertIn("data-fb-target-focus-top", script)
+        self.assertIn("getEffectiveRect", script)
+
+    def test_get_crop_bounds_expands_right_for_reel(self):
+        driver = mock.Mock()
+        driver.execute_script.return_value = {
+            "left": 120,
+            "width": 480,
+            "right": 600,
+            "top": 24,
+            "bottom": 880,
+            "viewportWidth": 960,
+            "dialog": None,
+        }
+        capturer = ScreenshotCapture(
+            driver,
+            {"capture": {"reel_right_extra": 30}}
+        )
+
+        bounds = capturer._get_crop_bounds(
+            mock.Mock(),
+            1,
+            capture_context={"is_reel": True, "reel_right_extra": 30},
+        )
+
+        self.assertEqual(bounds["left"], 120)
+        self.assertEqual(bounds["right"], 630)
+        self.assertEqual(bounds["top"], 24)
+        self.assertEqual(bounds["bottom"], 880)
 
 
 class TestContentCollector(unittest.TestCase):

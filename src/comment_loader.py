@@ -76,14 +76,15 @@ class CommentLoader:
             filter_key = 'filter_all_comments'
 
         try:
-            # Click nút mở menu sắp xếp
-            sort_button_xpath = self.dom.selectors.get('comment_sort_button')
-            self.logger.debug(f"Tìm nút sắp xếp với xpath: {sort_button_xpath}")
+            # Click nút mở menu sắp xếp. Facebook thay layout thường xuyên nên
+            # thử nhiều xpath fallback thay vì phụ thuộc một selector cứng.
+            sort_button_xpaths = self._build_sort_button_xpaths()
+            self.logger.debug("Tìm nút sắp xếp với %s xpath fallback", len(sort_button_xpaths))
 
-            sort_button = self.dom.find_element_safe(sort_button_xpath)
+            sort_button = self._find_first_matching_element(sort_button_xpaths)
 
             if not sort_button:
-                self.logger.warning("Không tìm thấy nút sắp xếp bình luận")
+                self.logger.info("Không tìm thấy nút sắp xếp bình luận, giữ nguyên thứ tự mặc định")
                 return
 
             self.logger.debug("Đã tìm thấy nút sắp xếp, đang click...")
@@ -91,10 +92,10 @@ class CommentLoader:
             time.sleep(1)
 
             # Chọn filter
-            filter_xpath = self.dom.selectors.get(filter_key)
-            self.logger.debug(f"Tìm filter với xpath: {filter_xpath}")
+            filter_xpaths = self._build_filter_option_xpaths(filter_key)
+            self.logger.debug("Tìm filter '%s' với %s xpath fallback", filter_key, len(filter_xpaths))
 
-            filter_option = self.dom.find_element_safe(filter_xpath)
+            filter_option = self._find_first_matching_element(filter_xpaths)
 
             if filter_option:
                 self.driver.execute_script("arguments[0].click();", filter_option)
@@ -105,6 +106,57 @@ class CommentLoader:
 
         except Exception as e:
             self.logger.warning(f"Không thể chọn filter: {str(e)}")
+
+    def _find_first_matching_element(self, xpaths):
+        """Tìm element đầu tiên khớp trong danh sách xpath fallback."""
+        for xpath in xpaths or []:
+            normalized = str(xpath or "").strip()
+            if not normalized:
+                continue
+            element = self.dom.find_element_safe(normalized)
+            if element:
+                return element
+        return None
+
+    def _build_sort_button_xpaths(self):
+        configured = str(self.dom.selectors.get('comment_sort_button') or "").strip()
+        candidates = [
+            configured,
+            "//div[@role='button' and (@aria-label='Phù hợp nhất' or @aria-label='Most relevant' or @aria-label='Tất cả bình luận' or @aria-label='All comments' or @aria-label='Mới nhất' or @aria-label='Newest')]",
+            "//div[@role='button'][.//span[contains(normalize-space(.), 'Phù hợp nhất') or contains(normalize-space(.), 'Most relevant') or contains(normalize-space(.), 'Tất cả bình luận') or contains(normalize-space(.), 'All comments') or contains(normalize-space(.), 'Mới nhất') or contains(normalize-space(.), 'Newest')]]",
+            "//span[contains(normalize-space(.), 'Phù hợp nhất') or contains(normalize-space(.), 'Most relevant') or contains(normalize-space(.), 'Tất cả bình luận') or contains(normalize-space(.), 'All comments') or contains(normalize-space(.), 'Mới nhất') or contains(normalize-space(.), 'Newest')]/ancestor::*[@role='button'][1]",
+        ]
+        return self._dedupe_xpaths(candidates)
+
+    def _build_filter_option_xpaths(self, filter_key: str):
+        configured = str(self.dom.selectors.get(filter_key) or "").strip()
+        option_labels = {
+            'filter_all_comments': ['Tất cả bình luận', 'All comments'],
+            'filter_newest': ['Mới nhất', 'Newest'],
+            'filter_most_relevant': ['Phù hợp nhất', 'Most relevant'],
+        }
+        labels = option_labels.get(filter_key, [])
+        label_predicate = " or ".join(
+            [f"contains(normalize-space(.), '{label}')" for label in labels]
+        )
+        candidates = [configured]
+        if label_predicate:
+            candidates.extend([
+                f"//div[@role='menu']//span[{label_predicate}]/ancestor::*[@role='menuitem'][1]",
+                f"//div[@role='menu']//span[{label_predicate}]/ancestor::div[@role='button'][1]",
+                f"//span[{label_predicate}]/ancestor::*[@role='menuitem'][1]",
+                f"//span[{label_predicate}]/ancestor::div[@role='button'][1]",
+            ])
+        return self._dedupe_xpaths(candidates)
+
+    @staticmethod
+    def _dedupe_xpaths(candidates):
+        result = []
+        for xpath in candidates or []:
+            normalized = str(xpath or "").strip()
+            if normalized and normalized not in result:
+                result.append(normalized)
+        return result
 
     def _load_all_main_comments(self):
         """

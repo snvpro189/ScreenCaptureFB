@@ -16,6 +16,8 @@ class ScreenshotCapture:
     Nếu include_comments=True, tự động click nút load comment trong khi cuộn.
     """
 
+    REEL_URL_MARKERS = ("/reel/", "/reels/")
+
     def __init__(self, driver, config: dict = None,
                  include_address_bar: bool = True,
                  include_comments: bool = False):
@@ -45,11 +47,16 @@ class ScreenshotCapture:
         scroll_step = self.capture_config.get('scroll_step', 900)
         dpr = self._get_device_pixel_ratio()
         self.logger.info(f"Device pixel ratio: {dpr}")
+        capture_context = self._resolve_capture_context()
 
         # Tìm scroll container và post element
         scroll_container_js = self._find_scroll_container()
-        post_element = self._find_post_element()
-        crop_bounds = self._get_crop_bounds(post_element, dpr)
+        post_element = self._find_post_element(capture_context=capture_context)
+        crop_bounds = self._get_crop_bounds(
+            post_element,
+            dpr,
+            capture_context=capture_context,
+        )
 
         if target_capture_only and target_elements:
             return self._capture_target_groups(
@@ -86,6 +93,13 @@ class ScreenshotCapture:
             cropped.save(str(filepath))
             captured_files.append(str(filepath))
             self.logger.info(f"Chụp phần {part_number} — lưu {filename}")
+
+            if capture_context.get('is_reel') and part_number >= int(capture_context.get('max_frames', 1) or 1):
+                self.logger.info(
+                    "Đã đủ %s frame cho reels, dừng capture để tránh cuộn sang reel khác",
+                    int(capture_context.get('max_frames', 1) or 1),
+                )
+                break
 
             # Cuộn xuống scroll_step
             scroll_info = self.driver.execute_script(f"""
@@ -249,8 +263,9 @@ class ScreenshotCapture:
         self.logger.info("Scroll container: window (không tìm thấy scrollable element)")
         return "null"
 
-    def _find_post_element(self):
+    def _find_post_element(self, capture_context: dict = None):
         """Tìm post container element để lấy crop bounds."""
+        capture_context = capture_context or {}
         primary_xpath = (
             self.selectors.get('post_container_full', '//hr/ancestor::div[3]')
             if self.include_address_bar
@@ -259,7 +274,10 @@ class ScreenshotCapture:
                 "//hr[contains(@class, 'html-hr')]/ancestor::div[1]/following-sibling::div"
             )
         )
-        fallback_xpaths = self._build_post_xpath_fallbacks(primary_xpath)
+        fallback_xpaths = self._build_post_xpath_fallbacks(
+            primary_xpath,
+            capture_context=capture_context,
+        )
 
         for xpath in fallback_xpaths:
             try:
@@ -293,18 +311,22 @@ class ScreenshotCapture:
             self.logger.info(f"Tìm thấy post element bằng xpath fallback: {xpath}")
             return visible_elements[0][0]
 
-        element = self._find_post_element_via_js()
+        element = self._find_post_element_via_js(capture_context=capture_context)
         if element is not None:
             self.logger.info("Tìm thấy post element bằng heuristic JS fallback")
             return element
 
-        self.logger.warning("Không tìm thấy post element phù hợp, fallback sang full viewport")
+        self.logger.info("Không tìm thấy post element phù hợp, fallback sang full viewport")
         return None
 
-    def _build_post_xpath_fallbacks(self, primary_xpath: str) -> list:
+    def _build_post_xpath_fallbacks(self, primary_xpath: str, capture_context: dict = None) -> list:
         """Tạo danh sách xpath fallback cho nhiều layout Facebook khác nhau."""
+        capture_context = capture_context or {}
         candidates = []
         for xpath in [
+            self.selectors.get('reel_container_main', "//div[@role='main'][1]")
+            if capture_context.get('is_reel') else None,
+            "(//div[@role='main'])[1]" if capture_context.get('is_reel') else None,
             primary_xpath,
             self.selectors.get('post_container_content'),
             self.selectors.get('post_container_full'),
@@ -320,16 +342,12 @@ class ScreenshotCapture:
                 candidates.append(normalized)
         return candidates
 
-    def _find_post_element_via_js(self):
+    def _find_post_element_via_js(self, capture_context: dict = None):
         """Fallback cuối: lấy container lớn nhất giống post trong viewport."""
+        capture_context = capture_context or {}
         try:
             return self.driver.execute_script("""
-                var selectors = [
-                    'div[role="article"]',
-                    'div[data-pagelet*="FeedUnit"]',
-                    'div[role="main"] div[data-pagelet]',
-                    'div[role="dialog"] div[role="article"]'
-                ];
+                var selectors = arguments[0] || [];
 
                 var best = null;
                 var bestScore = 0;
@@ -350,10 +368,70 @@ class ScreenshotCapture:
                     if (best) return best;
                 }
                 return null;
-            """)
+            """, self._build_post_js_selectors(capture_context=capture_context))
         except Exception as exc:
             self.logger.debug(f"JS fallback tìm post element thất bại: {exc}")
             return None
+
+    def _build_post_js_selectors(self, capture_context: dict = None) -> list:
+        """Tạo danh sách CSS selector heuristic cho nhiều layout Facebook khác nhau."""
+        capture_context = capture_context or {}
+        selectors = []
+        if capture_context.get('is_reel'):
+            selectors.extend([
+                'div[role="main"]',
+                'main[role="main"]',
+            ])
+        selectors.extend([
+            'div[role="article"]',
+            'div[data-pagelet*="FeedUnit"]',
+            'div[role="main"] div[data-pagelet]',
+            'div[role="dialog"] div[role="article"]',
+        ])
+        unique_selectors = []
+        for selector in selectors:
+            normalized = str(selector or '').strip()
+            if normalized and normalized not in unique_selectors:
+                unique_selectors.append(normalized)
+        return unique_selectors
+
+    def _resolve_capture_context(self) -> dict:
+        """Xác định loại nội dung để chọn selector/crop phù hợp."""
+        current_url = str(getattr(self.driver, 'current_url', '') or '')
+        normalized_url = current_url.lower()
+
+        if not normalized_url:
+            try:
+                normalized_url = str(self.driver.execute_script(
+                    "return window.location.href || '';"
+                ) or '').lower()
+            except Exception:
+                normalized_url = ""
+
+        is_reel = self._looks_like_reel_url(normalized_url)
+        right_extra = float(self.capture_config.get('reel_right_extra', 30) or 0)
+        max_frames = max(1, int(self.capture_config.get('reel_max_frames', 1) or 1))
+        context = {
+            'current_url': current_url or normalized_url,
+            'is_reel': is_reel,
+            'reel_right_extra': max(0.0, right_extra),
+            'max_frames': max_frames,
+        }
+        if is_reel:
+            self.logger.info(
+                "Phát hiện layout reels, ưu tiên crop theo role=main, nới phải %.1fpx, giới hạn %s frame",
+                context['reel_right_extra'],
+                context['max_frames'],
+            )
+        return context
+
+    @classmethod
+    def _looks_like_reel_url(cls, url: str) -> bool:
+        """Nhận diện URL reel/reels để dùng layout crop riêng."""
+        normalized = str(url or '').strip().lower()
+        if not normalized:
+            return False
+        return any(marker in normalized for marker in cls.REEL_URL_MARKERS)
 
     # ------------------------------------------------------------------
     # Private — crop
@@ -362,10 +440,11 @@ class ScreenshotCapture:
     def _get_device_pixel_ratio(self) -> float:
         return self.driver.execute_script("return window.devicePixelRatio || 1;")
 
-    def _get_crop_bounds(self, post_element, dpr: float) -> dict:
+    def _get_crop_bounds(self, post_element, dpr: float, capture_context: dict = None) -> dict:
         """
         Lấy tọa độ crop theo khung post/dialog thực tế để bỏ phần thừa.
         """
+        capture_context = capture_context or {}
         if post_element is None:
             viewport = self.driver.execute_script("""
                 return {
@@ -408,6 +487,7 @@ class ScreenshotCapture:
                 right: r.right,
                 top: r.top,
                 bottom: r.bottom,
+                viewportWidth: window.innerWidth || document.documentElement.clientWidth || r.right,
                 dialog: dialogRect
             };
         """, post_element)
@@ -423,6 +503,11 @@ class ScreenshotCapture:
             effective_right = max(effective_right, dialog_rect.get('right', effective_right))
             effective_top = max(0, dialog_rect.get('top', effective_top))
             effective_bottom = max(effective_bottom, dialog_rect.get('bottom', effective_bottom))
+
+        if capture_context.get('is_reel'):
+            right_extra = float(capture_context.get('reel_right_extra', 0) or 0)
+            viewport_width = max(float(rect.get('viewportWidth', effective_right) or effective_right), 1.0)
+            effective_right = min(viewport_width, effective_right + right_extra)
 
         left = int(effective_left * dpr)
         right = int(effective_right * dpr)
@@ -504,13 +589,15 @@ class ScreenshotCapture:
                                             default_left: float, default_right: float,
                                             group_bounds: dict = None) -> dict:
         """
-        Tính vùng crop ngang cho target frame để viền target không bị cắt.
+        Tính vùng crop ngang cho target frame.
+        Mặc định giữ nguyên chiều ngang của post để không cắt cụt bố cục bài viết.
         """
         viewport_width = max(float(viewport_width or 0), 1.0)
         default_left = max(0.0, float(default_left or 0.0))
         default_right = min(viewport_width, float(default_right or viewport_width))
+        keep_post_width = bool(self.capture_config.get('target_frame_keep_post_width', True))
 
-        if not group_bounds:
+        if keep_post_width or not group_bounds:
             return {'left': default_left, 'right': default_right}
 
         side_margin = float(self.capture_config.get('target_frame_side_margin', 48))
@@ -541,8 +628,52 @@ class ScreenshotCapture:
                 var elements = arguments[0] || [];
                 var bounds = null;
 
+                function readNumberAttr(node, name) {
+                    var raw = node.getAttribute(name);
+                    if (raw === null || raw === undefined || raw === '') return null;
+                    var value = parseFloat(raw);
+                    return Number.isFinite(value) ? value : null;
+                }
+
+                function getEffectiveRect(node) {
+                    var rect = node.getBoundingClientRect();
+                    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+
+                    var focusTop = readNumberAttr(node, 'data-fb-target-focus-top');
+                    var focusRight = readNumberAttr(node, 'data-fb-target-focus-right');
+                    var focusBottom = readNumberAttr(node, 'data-fb-target-focus-bottom');
+                    var focusLeft = readNumberAttr(node, 'data-fb-target-focus-left');
+
+                    if (
+                        focusTop !== null &&
+                        focusRight !== null &&
+                        focusBottom !== null &&
+                        focusLeft !== null &&
+                        focusRight > focusLeft &&
+                        focusBottom > focusTop
+                    ) {
+                        return {
+                            top: rect.top + focusTop,
+                            bottom: rect.top + focusBottom,
+                            left: rect.left + focusLeft,
+                            right: rect.left + focusRight,
+                            width: focusRight - focusLeft,
+                            height: focusBottom - focusTop
+                        };
+                    }
+
+                    return {
+                        top: rect.top,
+                        bottom: rect.bottom,
+                        left: rect.left,
+                        right: rect.right,
+                        width: rect.width,
+                        height: rect.height
+                    };
+                }
+
                 for (var i = 0; i < elements.length; i++) {
-                    var rect = elements[i].getBoundingClientRect();
+                    var rect = getEffectiveRect(elements[i]);
                     if (!rect || rect.width <= 0 || rect.height <= 0) continue;
 
                     if (!bounds) {
