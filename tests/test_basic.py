@@ -286,6 +286,126 @@ class TestFacebookScreenshot(unittest.TestCase):
         self.assertEqual(highlighted_values, [fake_target_element])
         self.assertTrue(mock_capture_cls.call_args.args[3])
 
+    def test_build_startup_session_config_disables_cookie_bootstrap_when_deferred(self):
+        config = {
+            "logging": {"console": False, "file": None},
+            "browser": {},
+        }
+
+        with mock.patch.object(FacebookScreenshot, "_load_config", return_value=config):
+            capturer = FacebookScreenshot(profile_path="C:/Profile")
+
+        startup_config = capturer._build_startup_session_config(
+            {
+                "cookies": {"enabled": True, "path": "cookies.json"},
+                "user_agent": {"enabled": True},
+            },
+            defer_auth_until_required=True,
+        )
+
+        self.assertTrue(startup_config["fresh_session"])
+        self.assertFalse(startup_config["cookies"]["enabled"])
+        self.assertTrue(startup_config["user_agent"]["enabled"])
+
+    def test_capture_deferred_auth_falls_back_to_cookies_after_login_detection(self):
+        config = {
+            "logging": {"console": False, "file": None},
+            "browser": {},
+            "session": {
+                "defer_auth_until_required": True,
+                "cookies": {"enabled": True, "path": "cookies.json"},
+            },
+            "comments": {},
+            "highlight": {"target_comment": {}},
+            "output": {"base_dir": "screenshots", "prefix": ""},
+        }
+
+        with mock.patch.object(FacebookScreenshot, "_load_config", return_value=config):
+            capturer = FacebookScreenshot(profile_path="C:/Profile")
+
+        anonymous_browser_manager = mock.Mock()
+        anonymous_browser_manager.start.return_value = mock.Mock()
+        collector = mock.Mock()
+
+        with mock.patch("src.facebook_screenshot.validate_url", return_value=True), \
+             mock.patch("src.facebook_screenshot.BrowserManager", return_value=anonymous_browser_manager) as mock_browser_manager_cls, \
+             mock.patch("src.facebook_screenshot.SessionBootstrapper") as mock_bootstrapper_cls, \
+             mock.patch("src.facebook_screenshot.URLParser") as mock_url_parser_cls, \
+             mock.patch("src.facebook_screenshot.ContentCollector", return_value=collector) as mock_collector_cls, \
+             mock.patch("src.facebook_screenshot.UIProcessor"), \
+             mock.patch("src.facebook_screenshot.PathManager") as mock_path_manager_cls, \
+             mock.patch("src.facebook_screenshot.ScreenshotCapture") as mock_capture_cls, \
+             mock.patch.object(capturer, "_page_requires_login", side_effect=[True, False]):
+
+            mock_url_parser_cls.return_value.parse.return_value = {
+                "normalized_url": "https://www.facebook.com/posts/123?comment_id=555",
+                "folder_name": "post_123",
+                "target_comment_ids": ["555"],
+            }
+            mock_bootstrapper_cls.return_value.apply_cookies.return_value = 2
+            collector.focus_target_comments.return_value = {"555": mock.Mock()}
+            mock_path_manager_cls.return_value.create_output_path.return_value = Path("screenshots/post_123")
+            mock_capture_cls.return_value.capture_full_page.return_value = ["001.png"]
+
+            capturer.capture(url="https://www.facebook.com/posts/123?comment_id=555")
+
+        self.assertIsNone(mock_browser_manager_cls.call_args_list[0].args[0])
+        mock_bootstrapper_cls.return_value.apply_cookies.assert_called_once_with(
+            "https://www.facebook.com/posts/123?comment_id=555"
+        )
+        self.assertEqual(collector.load_page.call_count, 2)
+
+    def test_capture_deferred_auth_falls_back_to_profile_when_needed(self):
+        config = {
+            "logging": {"console": False, "file": None},
+            "browser": {},
+            "session": {
+                "defer_auth_until_required": True,
+                "cookies": {"enabled": False},
+            },
+            "comments": {},
+            "highlight": {"target_comment": {}},
+            "output": {"base_dir": "screenshots", "prefix": ""},
+        }
+
+        with mock.patch.object(FacebookScreenshot, "_load_config", return_value=config):
+            capturer = FacebookScreenshot(profile_path="C:/Profile")
+
+        anonymous_driver = mock.Mock()
+        profile_driver = mock.Mock()
+        anonymous_browser_manager = mock.Mock()
+        profile_browser_manager = mock.Mock()
+        anonymous_browser_manager.start.return_value = anonymous_driver
+        profile_browser_manager.start.return_value = profile_driver
+        first_collector = mock.Mock()
+        second_collector = mock.Mock()
+
+        with mock.patch("src.facebook_screenshot.validate_url", return_value=True), \
+             mock.patch("src.facebook_screenshot.BrowserManager", side_effect=[anonymous_browser_manager, profile_browser_manager]) as mock_browser_manager_cls, \
+             mock.patch("src.facebook_screenshot.SessionBootstrapper") as mock_bootstrapper_cls, \
+             mock.patch("src.facebook_screenshot.URLParser") as mock_url_parser_cls, \
+             mock.patch("src.facebook_screenshot.ContentCollector", side_effect=[first_collector, second_collector]) as mock_collector_cls, \
+             mock.patch("src.facebook_screenshot.UIProcessor"), \
+             mock.patch("src.facebook_screenshot.PathManager") as mock_path_manager_cls, \
+             mock.patch("src.facebook_screenshot.ScreenshotCapture") as mock_capture_cls, \
+             mock.patch.object(capturer, "_page_requires_login", side_effect=[True, False]):
+
+            mock_url_parser_cls.return_value.parse.return_value = {
+                "normalized_url": "https://www.facebook.com/posts/123?comment_id=555",
+                "folder_name": "post_123",
+                "target_comment_ids": ["555"],
+            }
+            second_collector.focus_target_comments.return_value = {"555": mock.Mock()}
+            mock_path_manager_cls.return_value.create_output_path.return_value = Path("screenshots/post_123")
+            mock_capture_cls.return_value.capture_full_page.return_value = ["001.png"]
+
+            capturer.capture(url="https://www.facebook.com/posts/123?comment_id=555")
+
+        self.assertIsNone(mock_browser_manager_cls.call_args_list[0].args[0])
+        self.assertEqual(mock_browser_manager_cls.call_args_list[1].args[0], "C:/Profile")
+        mock_bootstrapper_cls.return_value.apply_cookies.assert_not_called()
+        anonymous_browser_manager.stop.assert_called_once()
+
     def test_capture_multiple_target_comments_and_target_frames(self):
         """Nhiều target comment phải được gom vào luồng highlight/capture target frames."""
         config = {

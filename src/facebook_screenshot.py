@@ -6,6 +6,7 @@ import copy
 import logging
 import yaml
 from typing import List, Optional
+from urllib.parse import urlparse
 
 from .browser_manager import BrowserManager
 from .url_parser import URLParser
@@ -127,7 +128,13 @@ class FacebookScreenshot:
             self.logger.info("BƯỚC 1: Khởi động trình duyệt")
             browser_config = runtime_config.get('browser', {})
             session_config = runtime_config.get('session', {})
-            self.browser_manager = BrowserManager(self.profile_path, browser_config, session_config)
+            defer_auth_until_required = self._should_defer_auth_until_required(session_config)
+            startup_session_config = self._build_startup_session_config(
+                session_config,
+                defer_auth_until_required=defer_auth_until_required
+            )
+            startup_profile_path = None if defer_auth_until_required else self.profile_path
+            self.browser_manager = BrowserManager(startup_profile_path, browser_config, startup_session_config)
             self.driver = self.browser_manager.start(show_address_bar)
             
             # Bước 2: Phân tích URL
@@ -153,13 +160,26 @@ class FacebookScreenshot:
 
             # Bước 2.5: Bootstrap fresh session bằng cookies (nếu có)
             self.logger.info("BƯỚC 2.5: Bootstrap session")
-            session_bootstrapper = SessionBootstrapper(self.driver, session_config)
-            session_bootstrapper.apply_cookies(url_info['normalized_url'])
-            
+            collector = None
+            if not defer_auth_until_required:
+                session_bootstrapper = SessionBootstrapper(self.driver, session_config)
+                session_bootstrapper.apply_cookies(url_info['normalized_url'])
+
             # Bước 3: Tải trang và lazy load ảnh
             self.logger.info("BƯỚC 3: Tải trang và lazy load ảnh")
             collector = ContentCollector(self.driver, runtime_config)
             collector.load_page(url_info['normalized_url'])
+
+            if defer_auth_until_required:
+                collector = self._recover_authenticated_access_if_needed(
+                    collector=collector,
+                    target_url=url_info['normalized_url'],
+                    runtime_config=runtime_config,
+                    browser_config=browser_config,
+                    session_config=session_config,
+                    show_address_bar=show_address_bar,
+                )
+
             collector.scroll_to_load_content(
                 preserve_current_position=bool(effective_target_comment_ids)
             )
@@ -245,6 +265,165 @@ class FacebookScreenshot:
             session_config['fresh_session'] = browser_config.get('fresh_session')
 
         return runtime_config
+
+    def _should_defer_auth_until_required(self, session_config: dict) -> bool:
+        """
+        Chỉ thử truy cập ẩn danh trước nếu config bật rõ ràng.
+        """
+        return bool((session_config or {}).get('defer_auth_until_required', False))
+
+    def _build_startup_session_config(self, session_config: dict,
+                                      defer_auth_until_required: bool = False) -> dict:
+        """
+        Tạo session config dùng cho lúc start browser.
+
+        Khi defer auth, browser khởi động anonymous trước nên tạm tắt cookie bootstrap.
+        """
+        startup_config = copy.deepcopy(session_config or {})
+        if not defer_auth_until_required:
+            return startup_config
+
+        startup_config['fresh_session'] = True
+        cookies_config = copy.deepcopy(startup_config.get('cookies', {}))
+        if cookies_config:
+            cookies_config['enabled'] = False
+            startup_config['cookies'] = cookies_config
+
+        return startup_config
+
+    def _recover_authenticated_access_if_needed(self, collector: ContentCollector,
+                                                target_url: str,
+                                                runtime_config: dict,
+                                                browser_config: dict,
+                                                session_config: dict,
+                                                show_address_bar: bool) -> ContentCollector:
+        """
+        Nếu trang rơi vào login wall thì mới dùng cookies hoặc profile để xác thực.
+        """
+        if not self._page_requires_login():
+            self.logger.info("Trang hiện tại truy cập được mà không cần đăng nhập")
+            return collector
+
+        self.logger.info(
+            "Phát hiện login wall/redirect. Bắt đầu fallback xác thực bằng cookies hoặc profile"
+        )
+
+        if self._has_cookie_bootstrap(session_config):
+            session_bootstrapper = SessionBootstrapper(self.driver, session_config)
+            applied = session_bootstrapper.apply_cookies(target_url)
+            if applied > 0:
+                collector = ContentCollector(self.driver, runtime_config)
+                collector.load_page(target_url)
+                if not self._page_requires_login():
+                    self.logger.info("Đã vượt login wall bằng cookies fallback")
+                    return collector
+                self.logger.warning("Đã inject cookies nhưng trang vẫn yêu cầu đăng nhập")
+
+        if self.profile_path:
+            self.logger.info("Fallback sang Chrome profile đã đăng nhập")
+            self._restart_browser_with_profile(
+                browser_config=browser_config,
+                session_config=session_config,
+                show_address_bar=show_address_bar
+            )
+            collector = ContentCollector(self.driver, runtime_config)
+            collector.load_page(target_url)
+            if not self._page_requires_login():
+                self.logger.info("Đã vượt login wall bằng profile đã đăng nhập")
+                return collector
+            self.logger.warning("Đã restart bằng profile nhưng trang vẫn yêu cầu đăng nhập")
+
+        raise RuntimeError(
+            "Trang yêu cầu đăng nhập nhưng fallback xác thực không thành công. "
+            "Hãy kiểm tra cookies hoặc profile Facebook."
+        )
+
+    def _restart_browser_with_profile(self, browser_config: dict, session_config: dict,
+                                      show_address_bar: bool):
+        """
+        Đóng browser anonymous và khởi động lại bằng profile đã đăng nhập.
+        """
+        if self.browser_manager:
+            self.browser_manager.stop()
+
+        self.browser_manager = BrowserManager(self.profile_path, browser_config, session_config)
+        self.driver = self.browser_manager.start(show_address_bar)
+
+    def _has_cookie_bootstrap(self, session_config: dict) -> bool:
+        """
+        True nếu config hiện có nguồn cookies hợp lệ để thử fallback.
+        """
+        cookies_config = (session_config or {}).get('cookies', {})
+        return bool(cookies_config.get('enabled') or cookies_config.get('values'))
+
+    def _page_requires_login(self) -> bool:
+        """
+        Nhận diện nhanh login wall hoặc redirect sang trang đăng nhập Facebook.
+        """
+        current_url = str(getattr(self.driver, "current_url", "") or "")
+        parsed = urlparse(current_url)
+        path = (parsed.path or "").lower()
+
+        login_paths = (
+            "/login",
+            "/checkpoint",
+            "/recover",
+            "/device-based",
+            "/login.php",
+        )
+        if any(fragment in path for fragment in login_paths):
+            return True
+
+        try:
+            result = self.driver.execute_script("""
+                var loginSelectors = [
+                    'input[name="email"]',
+                    'input[name="pass"]',
+                    'form[action*="/login"]',
+                    '#loginform',
+                    '[data-testid="royal_login_form"]'
+                ];
+
+                var hasLoginForm = false;
+                for (var i = 0; i < loginSelectors.length; i++) {
+                    if (document.querySelector(loginSelectors[i])) {
+                        hasLoginForm = true;
+                        break;
+                    }
+                }
+
+                var bodyText = (document.body && document.body.innerText || '')
+                    .replace(/\\s+/g, ' ')
+                    .toLowerCase();
+                var hasVisibleContent = !!(
+                    document.querySelector('div[role="article"]') ||
+                    document.querySelector('a[href*="comment_id"]') ||
+                    document.querySelector('a[href*="reply_comment_id"]') ||
+                    document.querySelector('[role="main"] img')
+                );
+                var hasLoginPromptText = (
+                    bodyText.indexOf('log in') !== -1 ||
+                    bodyText.indexOf('log into facebook') !== -1 ||
+                    bodyText.indexOf('đăng nhập') !== -1 ||
+                    bodyText.indexOf('see more on facebook') !== -1 ||
+                    bodyText.indexOf('xem thêm trên facebook') !== -1
+                );
+
+                return {
+                    hasLoginForm: hasLoginForm,
+                    hasVisibleContent: hasVisibleContent,
+                    hasLoginPromptText: hasLoginPromptText
+                };
+            """)
+            if not isinstance(result, dict):
+                return bool(result)
+
+            if result.get("hasVisibleContent"):
+                return False
+
+            return bool(result.get("hasLoginForm") or result.get("hasLoginPromptText"))
+        except Exception:
+            return False
 
     def _collect_target_comment_ids(self, target_comment_id: str = None,
                                     target_comment_ids: list = None,

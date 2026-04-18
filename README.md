@@ -310,6 +310,7 @@ Ví dụ cấu hình:
 ```yaml
 session:
   fresh_session: true
+  defer_auth_until_required: true
   bootstrap_url: "https://www.facebook.com/"
 
   user_agent:
@@ -328,6 +329,7 @@ Ví dụ SQLite:
 ```yaml
 session:
   fresh_session: true
+  defer_auth_until_required: true
 
   user_agent:
     enabled: true
@@ -347,6 +349,7 @@ Lưu ý:
 - Nguồn `db` hiện được hỗ trợ theo dạng SQLite, vì thư viện dùng `sqlite3` có sẵn trong Python.
 - Nếu dùng cookies từ database trình duyệt gốc, giá trị cookie cần là dữ liệu đã giải mã.
 - Khi bật `fresh_session`, bạn có thể không cần truyền `profile_path` nếu cookies đủ để xác thực.
+- Khi bật `defer_auth_until_required`, thư viện sẽ thử mở bài viết/comment ở anonymous session trước. Chỉ khi Facebook redirect sang login wall thì mới fallback sang cookies hoặc profile đã đăng nhập.
 
 ## 📁 Cấu Trúc File Đầu Ra
 

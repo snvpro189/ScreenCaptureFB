@@ -19,6 +19,7 @@ browser:
 # Bootstrap session sạch bằng cookies/User-Agent
 session:
   fresh_session: false            # true = bỏ qua profile, mở session mới rồi inject cookies
+  defer_auth_until_required: false # true = thử truy cập ẩn danh trước, chỉ import cookies/profile khi gặp login wall
   bootstrap_url: "https://www.facebook.com/"
 
   user_agent:
