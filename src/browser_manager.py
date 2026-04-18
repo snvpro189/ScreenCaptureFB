@@ -2,13 +2,17 @@
 Module quản lý trình duyệt Selenium
 """
 
+import contextlib
+import logging
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service as ChromeService
 from selenium.webdriver.chrome.options import Options as ChromeOptions
-from webdriver_manager.chrome import ChromeDriverManager
-from pathlib import Path
-import logging
-import time
 
 from .session_artifacts import SessionArtifactLoader
 from .utils.process_killer import ProcessKiller
@@ -112,23 +116,20 @@ class BrowserManager:
         
         # Khởi tạo driver
         try:
-            # Kiểm tra xem có chỉ định chromedriver_path không
             chromedriver_path = self.config.get('chromedriver_path', '')
-            service = None
-            
-            if chromedriver_path and Path(chromedriver_path).exists():
-                # Sử dụng chromedriver được chỉ định
-                service = ChromeService(executable_path=chromedriver_path)
-                self.logger.info(f"Sử dụng ChromeDriver tại: {chromedriver_path}")
+            service = self._build_service(chromedriver_path, chrome_binary)
+
+            if service is not None:
+                self.driver = webdriver.Chrome(service=service, options=options)
+                self._register_spawned_service(service)
             else:
-                # Tự động tải chromedriver phù hợp
-                service = ChromeService(ChromeDriverManager().install())
-                self.logger.info("Sử dụng ChromeDriver tự động (webdriver-manager)")
-            
-            self.driver = webdriver.Chrome(service=service, options=options)
-            self._register_spawned_service(service)
+                with self._temporarily_cleared_proxy_env():
+                    self.driver = webdriver.Chrome(options=options)
+                self._register_spawned_service(getattr(self.driver, "service", None))
+                self.logger.info("Sử dụng Selenium Manager để tự tìm ChromeDriver phù hợp")
+
             self._apply_runtime_user_agent_override(user_agent)
-            
+             
             # Ẩn dấu hiệu automation
             self.driver.execute_script(
                 "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
@@ -204,6 +205,154 @@ class BrowserManager:
         if pid:
             self.process_killer.register_process(pid)
             self.process_killer.cleanup_registered_processes([pid])
+
+    def _build_service(self, chromedriver_path: str, chrome_binary: str):
+        resolved_driver = self._resolve_compatible_chromedriver(
+            configured_driver=chromedriver_path,
+            chrome_binary=chrome_binary,
+        )
+        if not resolved_driver:
+            return None
+
+        return ChromeService(executable_path=resolved_driver)
+
+    def _resolve_compatible_chromedriver(self, configured_driver: str, chrome_binary: str) -> str:
+        candidates = []
+        if configured_driver:
+            candidates.append((Path(configured_driver), "cấu hình"))
+
+        local_chromedriver = Path(__file__).resolve().parents[1] / "chromedriver" / "chromedriver.exe"
+        candidates.append((local_chromedriver, "repo"))
+
+        browser_binary = self._resolve_chrome_binary(chrome_binary)
+        browser_major = self._detect_browser_major_version(browser_binary)
+
+        for driver_path, source in candidates:
+            if not driver_path.exists():
+                continue
+
+            driver_major = self._detect_chromedriver_major_version(driver_path)
+            if browser_major and driver_major and driver_major != browser_major:
+                self.logger.warning(
+                    "Bỏ qua ChromeDriver %s tại %s vì lệch major version browser=%s driver=%s",
+                    source,
+                    driver_path,
+                    browser_major,
+                    driver_major,
+                )
+                continue
+
+            self.logger.info("Sử dụng ChromeDriver từ %s: %s", source, driver_path)
+            return str(driver_path)
+
+        return ""
+
+    def _resolve_chrome_binary(self, chrome_binary: str) -> str:
+        if chrome_binary:
+            candidate = Path(chrome_binary).resolve()
+            if candidate.exists():
+                return str(candidate)
+
+        default_candidates = [
+            Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+            Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
+        ]
+        for candidate in default_candidates:
+            if candidate.exists():
+                return str(candidate)
+
+        return ""
+
+    def _detect_browser_major_version(self, chrome_binary: str) -> int | None:
+        windows_major = self._detect_windows_file_major_version(chrome_binary)
+        if windows_major is not None:
+            return windows_major
+        return self._detect_binary_major_version(chrome_binary)
+
+    def _detect_chromedriver_major_version(self, chromedriver_path: Path) -> int | None:
+        return self._detect_binary_major_version(str(chromedriver_path))
+
+    def _detect_windows_file_major_version(self, executable_path: str) -> int | None:
+        if os.name != "nt" or not executable_path:
+            return None
+
+        escaped = str(executable_path).replace("'", "''")
+        try:
+            completed = subprocess.run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    f"(Get-Item -LiteralPath '{escaped}').VersionInfo.ProductVersion",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+        except Exception:
+            return None
+
+        output = " ".join(
+            part.strip()
+            for part in [completed.stdout or "", completed.stderr or ""]
+            if part and part.strip()
+        )
+        match = re.search(r"(\d+)\.", output)
+        if not match:
+            return None
+        return int(match.group(1))
+
+    def _detect_binary_major_version(self, executable_path: str) -> int | None:
+        if not executable_path:
+            return None
+
+        try:
+            completed = subprocess.run(
+                [str(executable_path), "--version"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+        except Exception:
+            return None
+
+        output = " ".join(
+            part.strip()
+            for part in [completed.stdout or "", completed.stderr or ""]
+            if part and part.strip()
+        )
+        match = re.search(r"(\d+)\.", output)
+        if not match:
+            return None
+        major = int(match.group(1))
+        if major >= 1000:
+            return None
+        return major
+
+    @contextlib.contextmanager
+    def _temporarily_cleared_proxy_env(self):
+        proxy_keys = [
+            "ALL_PROXY",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "GIT_HTTP_PROXY",
+            "GIT_HTTPS_PROXY",
+        ]
+        backup = {}
+        try:
+            for key in proxy_keys:
+                backup[key] = os.environ.get(key)
+                if key in os.environ:
+                    del os.environ[key]
+            yield
+        finally:
+            for key, value in backup.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
     def _use_fresh_session(self) -> bool:
         """True nếu cần bỏ profile và dùng session sạch."""

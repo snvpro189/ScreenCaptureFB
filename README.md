@@ -5,6 +5,10 @@ Thư viện Python chụp ảnh màn hình bài viết Facebook bằng Selenium,
 ## ✨ Tính Năng
 
 - ✅ Chụp bài viết Facebook (có/không bình luận)
+- ✅ API thống nhất `SocialScreenshot` cho cả Facebook và News URL
+- ✅ Chụp bài báo (News) theo mode `compact` hoặc `full_header`
+- ✅ Trích xuất `hero_image_url` của bài báo (JSON-LD/OG/DOM fallback)
+- ✅ Tải `hero image` và `top N` ảnh nội dung của bài báo
 - ✅ Tùy chọn hiển thị thanh địa chỉ trình duyệt
 - ✅ Highlight từ khóa địa điểm
 - ✅ Làm nổi bật bình luận mục tiêu bằng khung nhạt, vẫn giữ nguyên các comment xung quanh trong ảnh
@@ -85,6 +89,43 @@ C:\Program Files\Google\Chrome\Application\chrome.exe
 
 ## 📖 Sử Dụng
 
+### Tích hợp nhanh vào chương trình khác
+
+Nếu bạn đang nhúng thư viện này vào service/API/job khác, hãy dùng `SocialScreenshot` làm facade chính:
+
+```python
+from social_news_screenshot import SocialScreenshot, CaptureRequest
+
+client = SocialScreenshot(
+    profile_path="C:/Users/TenBan/AppData/Local/Google/Chrome/User Data",
+    config_file="config.yaml",
+)
+
+result = client.capture(CaptureRequest(
+    url="https://vnexpress.net/some-article.html",
+    source="auto",
+    news_mode="full_header",
+    download_article_images=True,
+    max_article_images=3,
+))
+
+payload = {
+    "success": result.success,
+    "source": result.source,
+    "normalized_url": result.normalized_url,
+    "screenshots": result.screenshot_files,
+    "hero_image": result.hero_image_file or result.hero_image_url,
+    "article_images": result.article_image_files or result.article_image_urls,
+    "warnings": result.warnings,
+}
+```
+
+Khuyến nghị:
+
+- Tích hợp mới nên dùng `SocialScreenshot`, không dùng `FacebookScreenshot` trừ khi chỉ phục vụ riêng Facebook.
+- Luôn đọc `result.success`, `result.warnings`, `result.meta`.
+- Không suy luận kết quả bằng cách quét thư mục output; hãy dùng `CaptureResult`.
+
 ### Ví dụ cơ bản
 
 ```python
@@ -103,6 +144,87 @@ files = capturer.capture(
 
 print(f"Đã chụp {len(files)} ảnh")
 ```
+
+### API mới thống nhất cho Facebook + News
+
+```python
+from social_news_screenshot import SocialScreenshot, CaptureRequest
+
+client = SocialScreenshot(
+    profile_path="C:/Users/TenBan/AppData/Local/Google/Chrome/User Data",
+    config_file="config.yaml",
+)
+
+# auto-route theo domain URL
+result = client.capture(CaptureRequest(
+    url="https://vnexpress.net/some-article.html",
+    source="auto",
+    news_mode="full_header",
+))
+
+print(result.source)           # "news"
+print(result.screenshot_files) # danh sách file ảnh
+print(result.hero_image_url)   # URL ảnh minh họa chính (nếu tìm thấy)
+print(result.hero_image_file)  # file ảnh minh họa chính đã tải
+print(result.article_image_urls)   # URL top N ảnh nội dung
+print(result.article_image_files)  # file top N ảnh nội dung đã tải
+```
+
+### Hợp đồng đầu vào `CaptureRequest`
+
+Các field quan trọng khi tích hợp:
+
+```python
+CaptureRequest(
+    url: str,
+    source: str = "auto",                # auto | facebook | news
+    output_dir: str | None = None,
+    use_date_structure: bool = True,
+    show_address_bar: bool = True,
+    keep_browser_open: bool = False,
+
+    # Facebook
+    include_comments: bool = False,
+    max_comments: int = 0,
+    highlight_keywords: list[str] | None = None,
+    target_comment_id: str | None = None,
+    target_comment_ids: list[str] | None = None,
+    highlight_target_comment: bool | None = None,
+    capture_target_comment_frames: bool | None = None,
+
+    # News
+    news_mode: str | None = None,        # compact | full_header
+    download_article_images: bool | None = None,
+    max_article_images: int | None = None,
+)
+```
+
+### Hợp đồng đầu ra `CaptureResult`
+
+Các field quan trọng khi tích hợp:
+
+```python
+result.source
+result.original_url
+result.normalized_url
+result.success
+result.warnings
+result.meta
+
+result.screenshot_files
+result.hero_image_url
+result.hero_image_source
+result.hero_image_file
+result.article_image_urls
+result.article_image_files
+```
+
+Quy ước xử lý:
+
+- `success=False`: workflow lỗi mức chính, thường do browser/session/load page.
+- `warnings` có thể có ngay cả khi `success=True`.
+- `hero_image_url` có thể có nhưng `hero_image_file` rỗng nếu download bị tắt hoặc lỗi mềm.
+- `article_image_files` có thể ít hơn `article_image_urls` nếu một số ảnh tải lỗi.
 
 ### Chụp có bình luận
 
@@ -254,6 +376,56 @@ output:
   format: "png"              # Định dạng ảnh
   base_dir: "screenshots"    # Thư mục gốc
 ```
+
+### Cấu hình tối thiểu cho nhánh News
+
+```yaml
+browser:
+  chrome_binary: "C:/.../chrome.exe"
+
+news:
+  default_mode: "full_header"
+  viewport_only: true
+  download_article_images: true
+  max_article_images: 3
+  image_download_timeout: 20
+  image_max_size_mb: 5.0
+  image_min_width: 200
+  image_min_height: 150
+
+output:
+  base_dir: "screenshots"
+```
+
+Lưu ý:
+
+- Với `news`, thường không cần `profile_path`.
+- Với `facebook`, nên có `profile_path` hoặc bật `session.fresh_session` + inject cookies.
+- Chrome binary và chromedriver phải tương thích.
+
+### Đường dẫn output
+
+Mặc định file được lưu theo cấu trúc:
+
+```text
+screenshots/YYYY/MM/DD/<normalized_url_folder>/
+```
+
+Ví dụ:
+
+```text
+screenshots/2026/04/18/vnexpress_net_example_article_html/
+```
+
+Tên file thường gặp:
+
+- `full_header_001.png`
+- `compact_001.png`
+- `hero_001.jpg`
+- `article_001.jpg`
+- `article_002.jpg`
+
+Nếu hệ khác cần thư mục riêng, truyền `output_dir` theo request hoặc đổi `output.base_dir` trong config.
 
 ## 🧪 Phát Triển
 

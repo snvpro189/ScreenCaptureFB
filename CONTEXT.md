@@ -1,177 +1,316 @@
-# CONTEXT.md - Bộ Não Dự Án Facebook Screenshot Library
+# CONTEXT.md - Integration Contract For Social News Screenshot
 
-## 1. TỔNG QUAN DỰ ÁN
-**Tên dự án:** Facebook Screenshot Library  
-**Mục đích:** Thư viện Python chụp ảnh màn hình các bài viết Facebook với khả năng tùy chỉnh cao  
-**Ngôn ngữ chính:** Python 3.8+
+## 1. Mục tiêu
 
-## 2. TECH STACK
+Thư viện này cung cấp một API Python để:
 
-### Thư viện chính:
-- **selenium**: Điều khiển trình duyệt tự động
-- **webdriver-manager**: Quản lý driver tự động
-- **Pillow (PIL)**: Xử lý ảnh (nếu cần)
-- **PyYAML**: Đọc file cấu hình
-- **pathlib**: Quản lý đường dẫn file
+- Chụp bài viết Facebook.
+- Chụp phần đầu bài báo điện tử.
+- Lấy ảnh đầu bài (`hero image`) và một số ảnh nội dung của bài báo.
 
-### Trình duyệt:
-- Chrome/Edge (ưu tiên Chrome)
-- Sử dụng profile người dùng đã đăng nhập Facebook
+Thiết kế hiện tại ưu tiên tích hợp như một thư viện backend nội bộ, không phải ứng dụng CLI độc lập. Hệ khác nên gọi qua Python API thay vì đọc file log hoặc thao tác trực tiếp với module con.
 
-## 3. CẤU TRÚC THƯ MỤC
+## 2. Public API ổn định
 
-```
-facebook-screenshot-lib/
-├── CONTEXT.md                    # File này - Nguồn sự thật duy nhất
-├── README.md                     # Hướng dẫn sử dụng
-├── requirements.txt              # Thư viện Python
-├── config.yaml                   # Cấu hình mẫu
-│
-├── src/
-│   ├── __init__.py
-│   ├── facebook_screenshot.py    # API chính
-│   ├── browser_manager.py        # Quản lý trình duyệt
-│   ├── url_parser.py             # Phân tích URL
-│   ├── content_collector.py      # Thu thập nội dung
-│   ├── ui_processor.py           # Xử lý giao diện
-│   ├── screenshot_capture.py     # Chụp màn hình
-│   ├── path_manager.py           # Quản lý đường dẫn
-│   └── utils/
-│       ├── __init__.py
-│       ├── logger.py             # Logging
-│       └── validators.py         # Kiểm tra dữ liệu
-│
-├── examples/
-│   ├── basic_usage.py            # Ví dụ cơ bản
-│   └── advanced_usage.py         # Ví dụ nâng cao
-│
-├── tests/
-│   └── test_basic.py
-│
-└── _debug/                       # Thư mục debug
-```
-
-## 4. LUỒNG HOẠT ĐỘNG CHÍNH
-
-### Luồng chụp ảnh màn hình:
-1. **Khởi tạo trình duyệt** (browser_manager.py)
-   - Tải profile người dùng
-   - Cấu hình chế độ hiển thị (có/không thanh địa chỉ)
-
-2. **Phân tích URL** (url_parser.py)
-   - Kiểm tra URL hợp lệ
-   - Chuẩn hóa URL
-   - Tạo tên thư mục từ URL
-
-3. **Truy cập và thu thập** (content_collector.py)
-   - Mở URL
-   - Cuộn trang để tải nội dung
-   - Tải bình luận (nếu cần)
-   - Đợi ảnh/video tải xong
-
-4. **Xử lý giao diện** (ui_processor.py)
-   - Ẩn sidebar, quảng cáo, chat
-   - Highlight từ khóa địa điểm
-   - Điều chỉnh viewport
-
-5. **Chụp màn hình** (screenshot_capture.py)
-   - Tính toán số phần cần chụp
-   - Chụp từng phần (001.png, 002.png...)
-   - Cuộn và chụp tiếp
-
-6. **Lưu file** (path_manager.py)
-   - Tạo cấu trúc: năm/tháng/ngày/tên_url/
-   - Hoặc đường dẫn tùy chỉnh
-   - Lưu các file ảnh đã đánh số
-
-## 5. QUY ƯỚC CODE
-
-### Đặt tên:
-- **File/Module:** snake_case (vd: `browser_manager.py`)
-- **Class:** PascalCase (vd: `FacebookScreenshot`)
-- **Function/Method:** snake_case (vd: `capture_screenshot()`)
-- **Hằng số:** UPPER_SNAKE_CASE (vd: `DEFAULT_TIMEOUT`)
-
-### Comment:
-- Tất cả comment PHẢI bằng tiếng Việt
-- Mỗi function phải có docstring giải thích:
-  - Mục đích
-  - Tham số
-  - Giá trị trả về
-  - Ví dụ (nếu cần)
-
-### Xử lý lỗi:
-- Sử dụng try-except cho các thao tác có thể lỗi
-- Log lỗi chi tiết vào file log
-- Trả về thông báo lỗi rõ ràng cho người dùng
-
-## 6. THAM SỐ API CHÍNH
+Package public:
 
 ```python
-FacebookScreenshot.capture(
-    url: str,                          # URL bài viết Facebook (bắt buộc)
-    include_comments: bool = False,    # Có chụp bình luận không
-    max_comments: int = 0,             # Số bình luận tối đa (0 = tất cả)
-    show_address_bar: bool = True,     # Hiện thanh địa chỉ trình duyệt
-    highlight_keywords: list = [],     # Danh sách từ khóa cần tô sáng
-    output_dir: str = None,            # Đường dẫn tùy chỉnh (None = tự động)
-    use_date_structure: bool = True    # Dùng cấu trúc năm/tháng/ngày
+from social_news_screenshot import (
+    FacebookScreenshot,
+    SocialScreenshot,
+    CaptureRequest,
+    CaptureResult,
 )
 ```
 
-## 7. CẤU HÌNH MẶC ĐỊNH
+API khuyến nghị để tích hợp mới:
+
+```python
+SocialScreenshot.capture(request: CaptureRequest) -> CaptureResult
+SocialScreenshot.capture_url(url: str, source: str = "auto", **options) -> CaptureResult
+```
+
+API cũ, chỉ nên dùng khi chỉ cần Facebook:
+
+```python
+FacebookScreenshot.capture(...) -> list[str]
+```
+
+## 3. CaptureRequest
+
+`CaptureRequest` là hợp đồng đầu vào chính.
+
+Field dùng chung:
+
+- `url: str`
+- `source: str = "auto"`
+- `output_dir: Optional[str] = None`
+- `use_date_structure: bool = True`
+- `show_address_bar: bool = True`
+- `keep_browser_open: bool = False`
+
+Field cho Facebook:
+
+- `include_comments: bool = False`
+- `max_comments: int = 0`
+- `highlight_keywords: Optional[list[str]] = None`
+- `target_comment_id: Optional[str] = None`
+- `target_comment_ids: Optional[list[str]] = None`
+- `highlight_target_comment: Optional[bool] = None`
+- `capture_target_comment_frames: Optional[bool] = None`
+
+Field cho News:
+
+- `news_mode: Optional[str] = None`
+- `download_article_images: Optional[bool] = None`
+- `max_article_images: Optional[int] = None`
+
+Giá trị `source`:
+
+- `auto`: route theo URL
+- `facebook`
+- `news`
+
+Giá trị `news_mode`:
+
+- `compact`
+- `full_header`
+
+## 4. CaptureResult
+
+`CaptureResult` là hợp đồng đầu ra chính cho mọi nguồn.
+
+Field chung:
+
+- `source: str`
+- `original_url: str`
+- `normalized_url: str`
+- `screenshot_files: list[str]`
+- `success: bool`
+- `warnings: list[str]`
+- `meta: dict`
+
+Field ảnh bài báo:
+
+- `hero_image_url: Optional[str]`
+- `hero_image_source: Optional[str]`
+- `hero_image_file: Optional[str]`
+- `article_image_urls: list[str]`
+- `article_image_files: list[str]`
+
+Quy ước:
+
+- `success=False` nghĩa là workflow lỗi ở mức chính, thường do browser/session/page load.
+- `warnings` chứa lỗi mềm; ví dụ lỗi tải ảnh nội dung không nhất thiết làm `success=False`.
+- `screenshot_files` có thể rỗng nếu capture thất bại.
+- `hero_image_url` có thể có nhưng `hero_image_file` rỗng nếu download bị tắt hoặc lỗi.
+- `article_image_urls` và `article_image_files` không đảm bảo cùng số phần tử nếu có ảnh tải lỗi.
+
+## 5. Kiến trúc tích hợp
+
+Luồng chuẩn:
+
+1. Hệ gọi tạo `SocialScreenshot(...)`.
+2. Hệ gọi `capture()` hoặc `capture_url()`.
+3. Router phân loại URL sang `facebook` hoặc `news`.
+4. Workflow tương ứng chạy.
+5. Kết quả được trả về dưới dạng `CaptureResult`.
+
+Các tầng quan trọng:
+
+- `src/social_screenshot.py`: public entrypoint.
+- `src/core/models.py`: contract input/output.
+- `src/core/orchestrator.py`: route workflow.
+- `src/workflows/facebook_workflow.py`: luồng Facebook.
+- `src/workflows/news_workflow.py`: luồng News.
+- `src/news/image_pipeline.py`: lấy và tải ảnh bài báo.
+
+Khi tích hợp, không nên gọi trực tiếp các module trong `src/news/*` hay `src/facebook_*` nếu không thật sự cần custom sâu.
+
+## 6. Hành vi của nhánh News
+
+### 6.1 Screenshot news
+
+Workflow news hiện dùng Selenium + CDP clip capture.
+
+Đặc điểm:
+
+- viewport mobile-like theo `config.yaml`
+- chụp đúng một khung viewport khi `news.viewport_only=true`
+- vùng chụp được tính từ `h1` và metadata header
+- không dùng nhánh hero-image-driven crop cho screenshot
+
+### 6.2 Image pipeline news
+
+Workflow news hiện hỗ trợ:
+
+- lấy `hero image`
+- lấy thêm `top N` ảnh nội dung
+- tải ảnh về disk nếu bật config/request
+
+Logic hiện tại:
+
+- Hero ưu tiên từ `JSON-LD`, sau đó fallback DOM.
+- Ảnh nội dung lấy trong vùng article, loại thumbnail/nav/header/footer.
+- Với một số site như VnExpress, collector ưu tiên URL lớn hơn từ `data-image` hoặc `data-original-3x`.
+- Downloader ưu tiên request JPEG; nếu server trả `webp/avif` thì convert local sang `.jpg`.
+
+Giới hạn thực tế:
+
+- Đây là heuristic, không phải parser tuyệt đối.
+- Một số site gallery có thể cần adapter riêng nếu DOM thay đổi.
+- `article_image_urls` hiện lấy top N theo heuristic, không phải toàn bộ ảnh trong bài.
+
+## 7. Cấu hình tối thiểu để nhúng
+
+Tối thiểu cần quan tâm:
 
 ```yaml
 browser:
-  type: chrome                    # chrome hoặc edge
-  headless: false                 # Chạy ẩn hay hiện giao diện
-  window_size: [1920, 1080]       # Kích thước cửa sổ
-
-capture:
-  scroll_pause: 2                 # Thời gian đợi sau mỗi lần cuộn (giây)
-  load_timeout: 30                # Timeout tải trang (giây)
-  viewport_height: 1080           # Chiều cao mỗi phần chụp
-
-highlight:
-  background_color: "#FFFF00"     # Màu nền highlight (vàng)
-  text_color: "#000000"           # Màu chữ (đen)
+  headless: false
+  chrome_binary: "C:/.../chrome.exe"
+  profile_path: ""
 
 output:
-  format: "png"                   # Định dạng ảnh
-  quality: 95                     # Chất lượng (1-100)
-  prefix: ""                      # Tiền tố tên file
+  base_dir: "screenshots"
+
+news:
+  default_mode: "full_header"
+  download_article_images: true
+  max_article_images: 3
 ```
 
-## 8. XỬ LÝ LỖI THƯỜNG GẶP
+Nếu chỉ tích hợp news:
 
-### Lỗi 1: Không tìm thấy profile
-- **Nguyên nhân:** Đường dẫn profile sai
-- **Giải pháp:** Kiểm tra đường dẫn, hướng dẫn tìm profile Chrome
+- `profile_path` thường không bắt buộc.
+- `chrome_binary` nên trỏ đúng binary tương thích với chromedriver.
 
-### Lỗi 2: Facebook phát hiện bot
-- **Nguyên nhân:** Hành vi cuộn/click quá nhanh
-- **Giải pháp:** Thêm delay ngẫu nhiên, sử dụng profile thật
+Nếu tích hợp Facebook:
 
-### Lỗi 3: Không tải được bình luận
-- **Nguyên nhân:** Selector thay đổi hoặc timeout
-- **Giải pháp:** Tăng timeout, cập nhật selector
+- cần `profile_path` đã đăng nhập, hoặc cấu hình `session.fresh_session + cookies/user_agent`.
 
-### Lỗi 4: Ảnh bị cắt/thiếu
-- **Nguyên nhân:** Cuộn quá nhanh, lazy loading chưa kịp
-- **Giải pháp:** Tăng scroll_pause, đợi element xuất hiện
+## 8. Ví dụ tích hợp khuyến nghị
 
-## 9. GHI CHÚ QUAN TRỌNG
+### 8.1 Gọi đồng bộ đơn giản
 
-- **Profile Facebook:** Người dùng PHẢI cung cấp đường dẫn profile đã đăng nhập
-- **Không ghép ảnh:** Các phần chụp được lưu riêng lẻ, KHÔNG ghép thành 1 file
-- **Không watermark:** KHÔNG thêm URL hoặc thông tin vào ảnh
-- **Thanh địa chỉ:** URL hiển thị trên thanh địa chỉ trình duyệt khi chụp
-- **Phân loại:** Thư viện KHÔNG phân loại page/nhóm/profile, chỉ chụp ảnh
+```python
+from social_news_screenshot import SocialScreenshot
 
-## 10. ROADMAP TƯƠNG LAI (Tùy chọn)
+client = SocialScreenshot(
+    profile_path="C:/Users/you/AppData/Local/Google/Chrome/User Data",
+    config_file="config.yaml",
+)
 
-- [ ] Hỗ trợ chụp Instagram, Twitter
-- [ ] Chế độ batch (chụp nhiều URL cùng lúc)
-- [ ] Export metadata (JSON) kèm ảnh
-- [ ] Hỗ trợ proxy
-- [ ] GUI đơn giản
+result = client.capture_url(
+    url="https://vnexpress.net/some-article.html",
+    source="auto",
+    news_mode="full_header",
+    download_article_images=True,
+    max_article_images=3,
+)
+
+if not result.success:
+    raise RuntimeError(result.warnings)
+
+print(result.screenshot_files)
+print(result.hero_image_file)
+print(result.article_image_files)
+```
+
+### 8.2 Bọc thành service function
+
+```python
+from social_news_screenshot import SocialScreenshot, CaptureRequest
+
+_client = SocialScreenshot(config_file="config.yaml")
+
+
+def capture_social_or_news(url: str) -> dict:
+    result = _client.capture(CaptureRequest(
+        url=url,
+        source="auto",
+        news_mode="full_header",
+        download_article_images=True,
+        max_article_images=3,
+    ))
+    return {
+        "success": result.success,
+        "source": result.source,
+        "normalized_url": result.normalized_url,
+        "screenshots": result.screenshot_files,
+        "hero_image": result.hero_image_file or result.hero_image_url,
+        "article_images": result.article_image_files or result.article_image_urls,
+        "warnings": result.warnings,
+    }
+```
+
+## 9. Ứng xử lỗi khi tích hợp
+
+Nên xử lý theo thứ tự:
+
+1. Kiểm tra `result.success`.
+2. Nếu `False`, log `warnings` và `meta`.
+3. Nếu `True` nhưng `warnings` có dữ liệu, coi là partial success.
+4. Không assume luôn có ảnh bài báo hoặc screenshot.
+
+Khuyến nghị:
+
+- log `result.meta`
+- log `result.warnings`
+- lưu `normalized_url`
+
+## 10. Đường dẫn output
+
+Mặc định:
+
+```text
+screenshots/YYYY/MM/DD/<normalized_url_folder>/
+```
+
+Ví dụ:
+
+```text
+screenshots/2026/04/18/vnexpress_net_example_article_html/
+```
+
+Tên file thường gặp:
+
+- `full_header_001.png`
+- `compact_001.png`
+- `hero_001.jpg`
+- `article_001.jpg`
+- `article_002.jpg`
+
+Nếu hệ khác cần quản lý storage riêng, có 2 cách:
+
+- truyền `output_dir` vào từng request
+- đổi `output.base_dir` trong config
+
+## 11. Nguyên tắc khi mở rộng
+
+Nếu mở rộng thư viện để tích hợp vào chương trình khác, nên giữ:
+
+- `SocialScreenshot` là public facade
+- `CaptureRequest` và `CaptureResult` là contract ổn định
+- logic site-specific chỉ thêm ở adapter, không fork workflow
+
+Không nên:
+
+- đọc file screenshot folder để suy luận kết quả thay cho `CaptureResult`
+- gọi trực tiếp private helper trong workflow nếu không bắt buộc
+- hardcode selector site ở ứng dụng ngoài thư viện
+
+## 12. Trạng thái hiện tại
+
+Thư viện hiện đã hỗ trợ:
+
+- Facebook screenshot workflow
+- News screenshot workflow
+- News hero image download
+- News top-N article image download
+
+Điểm cần lưu ý khi tích hợp:
+
+- Chrome/driver compatibility là điều kiện chạy quan trọng nhất
+- một số bài báo dạng gallery vẫn có thể cần tinh chỉnh adapter theo site
+- unit test pass không thay thế cho live test trên URL thật

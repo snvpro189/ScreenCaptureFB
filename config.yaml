@@ -6,7 +6,7 @@ browser:
   headless: false                 # false = hiện giao diện, true = chạy ẩn
   window_size: [1920, 1080]       # Kích thước cửa sổ [rộng, cao]
   profile_path: ""                # Có thể để trống nếu truyền profile_path vào constructor
-  chrome_binary: ""               # Đường dẫn đến chrome.exe (để trống = tự động tìm)
+  chrome_binary: "D:/2. Tool/chrome-win64/chrome-win64/chrome.exe" # Chrome for Testing 143 để khớp chromedriver repo
                                   # Windows: C:/Program Files/Google/Chrome/Application/chrome.exe
                                   # Mac: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
                                   # Linux: /usr/bin/google-chrome
@@ -100,6 +100,60 @@ capture:
   target_frame_margin: 40         # Lề dọc khi chụp riêng các khung chứa target comment
   target_frame_min_height: 420    # Chiều cao tối thiểu của khung target để vẫn giữ comment xung quanh
   target_frame_side_margin: 48    # Lề ngang để khung viền target không bị cắt
+
+# Cấu hình chụp News (dùng cho SocialScreenshot source=news/auto)
+news:
+  default_mode: "full_header"     # compact | full_header
+  load_timeout: 30                # Timeout tải trang tin (giây)
+  article_signal_timeout: 5       # Chờ tín hiệu bài báo (h1/article)
+  wait_after_load: 1.5            # Đợi thêm sau khi trang đã ready (giây)
+  enable_cleanup: true            # Ẩn popup/ads/nav-like container chung cho mọi site
+  lazy_load_scroll_px: 300        # Cuộn xuống để trigger lazy load
+  lazy_load_wait: 0.8             # Đợi sau mỗi nhịp cuộn lazy-load
+  enable_lazy_scroll: false       # false = không cuộn lên/xuống khi chụp
+  viewport_width: 480             # iPhone/phablet portrait viewport width rộng hơn, vẫn giữ 3:4
+  viewport_height: 640            # Tỷ lệ 3:4 cho ảnh dọc (480 x 640)
+  viewport_only: true             # true = chỉ chụp đúng 1 khung viewport mobile
+  device_scale_factor: 3          # DPR mô phỏng iPhone
+  enable_mobile_emulation: true   # Bật CDP mobile emulation
+  keep_browser_open: false        # true = không đóng browser sau capture để debug
+  download_article_images: true   # true = tự động tải hero + top N ảnh nội dung
+  max_article_images: 3           # Số ảnh nội dung tối đa ngoài hero
+  image_download_timeout: 20      # Timeout tải ảnh (giây)
+  image_max_size_mb: 5.0          # Giới hạn kích thước mỗi file ảnh
+  image_min_width: 200            # Ảnh nhỏ hơn sẽ bị bỏ qua
+  image_min_height: 150           # Ảnh thấp hơn sẽ bị bỏ qua
+  mobile_user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+  h1_selectors: []                # Override selector H1 nếu cần
+  sapo_selectors: []              # Override selector sapo nếu cần
+  time_selectors: []              # Override selector thời gian nếu cần
+  hero_selectors: []              # Override selector hero image nếu cần
+  article_selectors: []           # Override selector article container nếu cần
+  compact_selectors:
+    - "h1"
+    - "[class*='headline']"
+    - "[class*='title']"
+  full_header_selectors:
+    - "article"
+    - "main article"
+    - "[class*='article']"
+    - "[class*='detail']"
+    - "main"
+  hero_image_blacklist:
+    - "logo"
+    - "icon"
+    - "favicon"
+    - "avatar"
+    - "pixel"
+    - "ads"
+  image_blacklist:
+    - "logo"
+    - "icon"
+    - "favicon"
+    - "avatar"
+    - "pixel"
+    - "ads"
+    - "banner"
 
 # Cấu hình highlight từ khóa
 highlight:
